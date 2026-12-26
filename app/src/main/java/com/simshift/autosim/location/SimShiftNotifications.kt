@@ -15,7 +15,6 @@ import androidx.core.content.ContextCompat
 import com.simshift.autosim.MainActivity
 import com.simshift.autosim.R
 import com.simshift.autosim.domain.SimSlotInfo
-import com.simshift.autosim.domain.TargetContext
 import com.simshift.autosim.switcher.SimSettingsOpener
 
 object SimShiftNotifications {
@@ -28,14 +27,13 @@ object SimShiftNotifications {
     const val NOTIF_ID_SWITCH_RESULT = 1002
     const val NOTIF_ID_MANUAL_ACTION = 1003
     const val NOTIF_ID_SHIZUKU_STOPPED = 1004
-    const val NOTIF_ID_PENDING_UNLOCK = 1005
 
     fun ensureChannels(context: Context) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
 
         val monitorChannel = NotificationChannel(
             CHANNEL_MONITOR,
-            "Monitoreo de zona activo",
+            "Monitoreo de zonas activo",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
             description = "Muestra en silencio tu zona actual y la SIM de datos activa."
@@ -99,7 +97,7 @@ object SimShiftNotifications {
     fun showSwitchSuccessNotification(
         context: Context,
         toSim: SimSlotInfo,
-        targetContext: TargetContext,
+        contextLabel: String,
         triggerSource: String,
         engineUsed: String
     ) {
@@ -113,7 +111,7 @@ object SimShiftNotifications {
         )
 
         val title = "Datos móviles → ${toSim.shortTitle}"
-        val body = "${targetContext.label} • $triggerSource (vía $engineUsed)"
+        val body = "$contextLabel • $triggerSource (vía $engineUsed)"
 
         val notif = NotificationCompat.Builder(context, CHANNEL_SWITCHES)
             .setSmallIcon(R.drawable.ic_simshift_notif)
@@ -127,36 +125,10 @@ object SimShiftNotifications {
         NotificationManagerCompat.from(context).notify(NOTIF_ID_SWITCH_RESULT, notif)
     }
 
-    fun showPendingUnlockNotification(
-        context: Context,
-        toSim: SimSlotInfo,
-        targetContext: TargetContext
-    ) {
-        if (!canPostNotifications(context)) return
-        ensureChannels(context)
-        val openSimIntent = PendingIntent.getActivity(
-            context,
-            2,
-            SimSettingsOpener.buildSimManagerIntent(context),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val notif = NotificationCompat.Builder(context, CHANNEL_ALERTS)
-            .setSmallIcon(R.drawable.ic_simshift_notif)
-            .setContentTitle("Desbloquea para cambiar a ${toSim.compactLabel}")
-            .setContentText("${targetContext.label}: Accesibilidad aplicará el cambio en cuanto desbloquees.")
-            .setAutoCancel(true)
-            .setContentIntent(openSimIntent)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .build()
-
-        NotificationManagerCompat.from(context).notify(NOTIF_ID_PENDING_UNLOCK, notif)
-    }
-
     fun showManualActionNotification(
         context: Context,
         toSim: SimSlotInfo,
-        targetContext: TargetContext,
+        contextLabel: String,
         reason: String
     ) {
         if (!canPostNotifications(context)) return
@@ -175,11 +147,11 @@ object SimShiftNotifications {
             Intent(context, NotificationActionReceiver::class.java)
                 .setAction(NotificationActionReceiver.ACTION_RETRY_SWITCH)
                 .putExtra(NotificationActionReceiver.EXTRA_TARGET_SUB_ID, toSim.subscriptionId)
-                .putExtra(NotificationActionReceiver.EXTRA_TARGET_CONTEXT, targetContext.name),
+                .putExtra(NotificationActionReceiver.EXTRA_CONTEXT_LABEL, contextLabel),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val body = "${targetContext.label}: cambia datos a ${toSim.shortTitle}. ($reason)"
+        val body = "$contextLabel: cambia datos a ${toSim.shortTitle}. ($reason)"
 
         val notif = NotificationCompat.Builder(context, CHANNEL_ALERTS)
             .setSmallIcon(R.drawable.ic_simshift_notif)

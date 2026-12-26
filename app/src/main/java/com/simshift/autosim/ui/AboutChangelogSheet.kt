@@ -38,7 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-const val SIMSHIFT_VERSION_LABEL = "v1.0.1"
+const val SIMSHIFT_VERSION_LABEL = "v1.1.0"
 const val SIMSHIFT_RELEASE_DATE = "26 dic 2026"
 
 private data class ChangelogRelease(
@@ -51,6 +51,15 @@ private val SimShiftChangelog = listOf(
     ChangelogRelease(
         version = SIMSHIFT_VERSION_LABEL,
         date = SIMSHIFT_RELEASE_DATE,
+        highlights = listOf(
+            "Soporte multi-lugar: ahora puedes agregar múltiples lugares (Trabajo, Oficina 2, Casa, Planta, etc.) con botón «+ Agregar lugar».",
+            "Reglas independientes por cada área: elige su propia SIM de datos destino, geocerca GPS y radio, redes Wi-Fi (conectado o por cercanía), horario/días y prioridad.",
+            "SIM por defecto fuera de todos los lugares (p. ej. tu eSIM personal) y diagnóstico en vivo con estado y distancia a cada área."
+        )
+    ),
+    ChangelogRelease(
+        version = "v1.0.1",
+        date = "26 dic 2026",
         highlights = listOf(
             "Compatibilidad total con Google Play Protect (Protección avanzada contra fraudes en México y Latinoamérica): se eliminó el permiso BIND_ACCESSIBILITY_SERVICE del manifiesto para instalar el APK directamente sin bloqueos.",
             "Cambio silencioso con pantalla apagada mediante Shizuku + notificación prioritaria en 1 toque al Administrador de SIM de Samsung y Quick Settings Tile como respaldo."

@@ -22,13 +22,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-/**
- * Lightweight foreground monitor service that:
- * 1. Keeps the hardware Geofence active and synchronized.
- * 2. Listens in real time to Wi-Fi connect/disconnect events.
- * 3. Runs low-power periodic reconciliation (default 5 min, or faster during debounce countdown)
- *    for schedule transitions, Wi-Fi nearby scan, and GPS verification.
- */
 class SimShiftMonitorService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -89,7 +82,6 @@ class SimShiftMonitorService : Service() {
                 startForeground(SimShiftNotifications.NOTIF_ID_MONITOR, notif)
             }
         } catch (_: Exception) {
-            // Fallback if location permission was revoked while backgrounded
             runCatching {
                 startForeground(SimShiftNotifications.NOTIF_ID_MONITOR, notif)
             }
@@ -144,8 +136,7 @@ class SimShiftMonitorService : Service() {
                 val config = app.repository.config.value
                 val runtime = app.runtimeState.state.value
 
-                // Poll faster while a debounce timer is counting down so the switch fires promptly
-                val sleepMs = if (runtime.pendingTransitionContext != null) {
+                val sleepMs = if (runtime.pendingTargetSubId > 0) {
                     15_000L
                 } else {
                     (config.periodicCheckMinutes.coerceIn(1, 30) * 60_000L)
@@ -157,19 +148,20 @@ class SimShiftMonitorService : Service() {
                     continue
                 }
 
-                // Trigger a Wi-Fi scan if nearby Wi-Fi detection is active
-                if (config.workZone.wifiTriggerEnabled && config.workZone.wifiMatchNearby) {
+                val anyNearbyWifi = config.zones.any { it.enabled && it.wifiTriggerEnabled && it.wifiMatchNearby }
+                if (anyNearbyWifi) {
                     app.wifiInspector.requestScan()
                     delay(1500L)
                 }
 
+                val anyGeofence = config.zones.any { it.enabled && it.geofenceEnabled && it.hasCoordinates }
                 app.evaluateAndSwitchIfNeeded(
-                    triggerSource = if (runtime.pendingTransitionContext != null) {
+                    triggerSource = if (runtime.pendingTargetSubId > 0) {
                         "Confirmación anti-rebote"
                     } else {
                         "Verificación periódica"
                     },
-                    fetchFreshGps = config.workZone.geofenceEnabled && config.workZone.hasCoordinates,
+                    fetchFreshGps = anyGeofence,
                     bypassDebounce = false
                 )
                 updatePersistentNotification()
@@ -194,13 +186,14 @@ class SimShiftMonitorService : Service() {
         val zoneTitle = when {
             !config.masterEnabled -> "SimShift pausado"
             config.isOverrideActive(System.currentTimeMillis()) -> "Manual • $simText"
-            state.lastEvaluation != null -> "${state.lastEvaluation.desiredContext.label} • $simText"
+            state.lastEvaluation != null -> "${state.lastEvaluation.contextLabel} • $simText"
             else -> "SimShift activo • $simText"
         }
 
+        val activeZoneCount = config.zones.count { it.enabled && it.hasAnyTrigger }
         val subtitle = state.lastEvaluation?.reason
-            ?: if (config.workZone.hasCoordinates) "Monitoreando zona ${config.workZone.name}"
-            else "Configura tu ubicación de trabajo para automatizar"
+            ?: if (activeZoneCount > 0) "Monitoreando $activeZoneCount zona(s) configurada(s)"
+            else "Configura tus lugares en Zonas y Reglas para automatizar"
 
         return zoneTitle to subtitle
     }

@@ -22,7 +22,7 @@ import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
 
-    private var isCapturingLocation by mutableStateOf(false)
+    private var capturingZoneId by mutableStateOf<String?>(null)
 
     private val corePermissionsLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -52,14 +52,14 @@ class MainActivity : ComponentActivity() {
                     configFlow = app.repository.config,
                     runtimeFlow = app.runtimeState.state,
                     historyFlow = app.repository.history,
-                    isCapturingLocation = isCapturingLocation,
+                    capturingZoneId = capturingZoneId,
                     onUpdateConfig = { transform ->
                         app.repository.updateConfig(transform)
                         app.syncAutomationServices()
                         app.refreshHealthAndSims()
                     },
-                    onManualSwitch = { ctx, hrs ->
-                        app.manualSwitchTo(ctx, hrs) { outcome ->
+                    onManualSwitchSubId = { subId, label, hrs ->
+                        app.manualSwitchToSubId(subId, label, hrs) { outcome ->
                             runOnUiThread {
                                 Toast.makeText(
                                     this,
@@ -70,7 +70,7 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onResumeAutomatic = { app.clearManualOverrideAndReevaluate() },
-                    onCaptureCurrentLocation = { captureWorkLocation() },
+                    onCaptureLocationForZone = { zoneId -> captureLocationForZone(zoneId) },
                     onEvaluateNow = {
                         lifecycleScope.launch {
                             app.evaluateAndSwitchIfNeeded(
@@ -101,7 +101,6 @@ class MainActivity : ComponentActivity() {
                     },
                     onOpenShizuku = { SimSettingsOpener.openShizukuOrStore(this) },
                     onOpenDevSettings = { SimSettingsOpener.openWirelessDebuggingSettings(this) },
-                    onOpenAccessibilitySettings = { SimSettingsOpener.openAccessibilitySettings(this) },
                     onOpenBatterySettings = { SimSettingsOpener.openBatteryOptimizationSettings(this) },
                     onOpenSimManager = { SimSettingsOpener.openSimManager(this) },
                     onClearHistory = { app.repository.clearHistory() }
@@ -133,14 +132,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun captureWorkLocation() {
+    private fun captureLocationForZone(zoneId: String) {
         val app = SimShiftApp.instance
         if (!app.geofenceManager.hasFineLocation()) {
             requestCorePermissions()
             Toast.makeText(this, "Concede permiso de ubicación y vuelve a tocar el botón.", Toast.LENGTH_LONG).show()
             return
         }
-        isCapturingLocation = true
+        capturingZoneId = zoneId
         lifecycleScope.launch {
             try {
                 val loc = withContext(Dispatchers.IO) {
@@ -154,30 +153,38 @@ class MainActivity : ComponentActivity() {
                     ).show()
                 } else {
                     val label = app.geofenceManager.reverseGeocodeLabel(loc.latitude, loc.longitude)
-                    app.repository.updateConfig {
-                        it.copy(
-                            workZone = it.workZone.copy(
-                                latitude = loc.latitude,
-                                longitude = loc.longitude,
-                                addressLabel = label,
-                                geofenceEnabled = true
-                            )
+                    val targetName = app.repository.config.value.zones
+                        .firstOrNull { it.id == zoneId }?.name ?: "lugar"
+                    app.repository.updateConfig { cfg ->
+                        cfg.copy(
+                            zones = cfg.zones.map { z ->
+                                if (z.id == zoneId) {
+                                    z.copy(
+                                        latitude = loc.latitude,
+                                        longitude = loc.longitude,
+                                        addressLabel = label,
+                                        geofenceEnabled = true
+                                    )
+                                } else {
+                                    z
+                                }
+                            }
                         )
                     }
                     app.syncAutomationServices()
                     app.evaluateAndSwitchIfNeeded(
-                        triggerSource = "Ubicación de trabajo fijada",
+                        triggerSource = "Ubicación fijada en $targetName",
                         overrideLocation = loc,
                         bypassDebounce = true
                     )
                     Toast.makeText(
                         this@MainActivity,
-                        "Zona de trabajo guardada (±${loc.accuracyMeters.toInt()} m).",
+                        "Ubicación guardada en «$targetName» (±${loc.accuracyMeters.toInt()} m).",
                         Toast.LENGTH_SHORT
                     ).show()
                 }
             } finally {
-                isCapturingLocation = false
+                capturingZoneId = null
             }
         }
     }

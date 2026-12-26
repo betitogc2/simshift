@@ -6,7 +6,6 @@ import com.simshift.autosim.domain.ShizukuStatus
 import com.simshift.autosim.domain.SimSlotInfo
 import com.simshift.autosim.domain.SwitchEnginePreference
 import com.simshift.autosim.domain.SwitchLogEntry
-import com.simshift.autosim.domain.TargetContext
 import com.simshift.autosim.location.SimShiftNotifications
 import com.simshift.autosim.tile.SimShiftTileService
 import kotlinx.coroutines.Dispatchers
@@ -32,7 +31,7 @@ class HybridSimSwitchCoordinator(
 
     suspend fun requestSwitch(
         targetSubId: Int,
-        targetContext: TargetContext,
+        contextLabel: String,
         triggerSource: String
     ): SwitchOutcome = withContext(Dispatchers.IO) {
         val sims = simInspector.getActiveSims()
@@ -65,7 +64,7 @@ class HybridSimSwitchCoordinator(
                 recordAndNotify(
                     fromLabel = fromLabel,
                     toSim = toSim,
-                    targetContext = targetContext,
+                    contextLabel = contextLabel,
                     triggerSource = triggerSource,
                     engineUsed = "Shizuku",
                     success = true,
@@ -84,12 +83,12 @@ class HybridSimSwitchCoordinator(
 
         // 2. Fallback: Actionable Notification with 1-tap Samsung SIM Manager shortcut
         if (config.enginePreference == SwitchEnginePreference.HYBRID_AUTO) {
-            SimShiftNotifications.showManualActionNotification(context, toSim, targetContext, failureReason)
+            SimShiftNotifications.showManualActionNotification(context, toSim, contextLabel, failureReason)
         }
         recordLogOnly(
             fromLabel = fromLabel,
             toSim = toSim,
-            targetContext = targetContext,
+            contextLabel = contextLabel,
             triggerSource = triggerSource,
             engineUsed = "Notificación rápida",
             success = false,
@@ -106,23 +105,23 @@ class HybridSimSwitchCoordinator(
     private fun recordAndNotify(
         fromLabel: String,
         toSim: SimSlotInfo,
-        targetContext: TargetContext,
+        contextLabel: String,
         triggerSource: String,
         engineUsed: String,
         success: Boolean,
         detail: String
     ) {
-        recordLogOnly(fromLabel, toSim, targetContext, triggerSource, engineUsed, success, detail)
+        recordLogOnly(fromLabel, toSim, contextLabel, triggerSource, engineUsed, success, detail)
         if (success && repository.config.value.notifyOnSwitch) {
             SimShiftNotifications.showSwitchSuccessNotification(
                 context = context,
                 toSim = toSim,
-                targetContext = targetContext,
+                contextLabel = contextLabel,
                 triggerSource = triggerSource,
                 engineUsed = engineUsed
             )
         } else if (!success) {
-            SimShiftNotifications.showManualActionNotification(context, toSim, targetContext, detail)
+            SimShiftNotifications.showManualActionNotification(context, toSim, contextLabel, detail)
         }
         SimShiftTileService.requestTileRefresh(context)
         onStateChanged()
@@ -131,7 +130,7 @@ class HybridSimSwitchCoordinator(
     private fun recordLogOnly(
         fromLabel: String,
         toSim: SimSlotInfo,
-        targetContext: TargetContext,
+        contextLabel: String,
         triggerSource: String,
         engineUsed: String,
         success: Boolean,
@@ -144,7 +143,7 @@ class HybridSimSwitchCoordinator(
                 fromSimLabel = fromLabel,
                 toSimLabel = toSim.shortTitle,
                 toSubId = toSim.subscriptionId,
-                targetContext = targetContext,
+                contextLabel = contextLabel,
                 triggerSource = triggerSource,
                 engineUsed = engineUsed,
                 success = success,

@@ -25,11 +25,22 @@ class GeofenceBroadcastReceiver : BroadcastReceiver() {
             else -> null
         } ?: return
 
+        val triggeredZoneId = event.triggeringGeofences
+            ?.firstOrNull()
+            ?.requestId
+            ?.let { GeofenceManager.zoneIdFromRequestId(it) }
+
+        val app = SimShiftApp.instance
+        val zoneName = app.repository.config.value.zones
+            .firstOrNull { it.id == triggeredZoneId }
+            ?.name
+            ?: "zona"
+
         val triggerLabel = when (transition) {
-            Geofence.GEOFENCE_TRANSITION_ENTER -> "Geocerca: entrada al trabajo"
-            Geofence.GEOFENCE_TRANSITION_DWELL -> "Geocerca: permanencia en trabajo"
-            Geofence.GEOFENCE_TRANSITION_EXIT -> "Geocerca: salida del trabajo"
-            else -> "Geocerca"
+            Geofence.GEOFENCE_TRANSITION_ENTER -> "Geocerca: entrada a $zoneName"
+            Geofence.GEOFENCE_TRANSITION_DWELL -> "Geocerca: permanencia en $zoneName"
+            Geofence.GEOFENCE_TRANSITION_EXIT -> "Geocerca: salida de $zoneName"
+            else -> "Geocerca ($zoneName)"
         }
 
         val triggeringLoc = event.triggeringLocation?.let {
@@ -44,9 +55,10 @@ class GeofenceBroadcastReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                SimShiftApp.instance.evaluateAndSwitchIfNeeded(
+                app.evaluateAndSwitchIfNeeded(
                     triggerSource = triggerLabel,
                     overrideLocation = triggeringLoc,
+                    geofenceHintZoneId = triggeredZoneId,
                     geofenceHintInside = hintInside,
                     bypassDebounce = transition == Geofence.GEOFENCE_TRANSITION_DWELL
                 )

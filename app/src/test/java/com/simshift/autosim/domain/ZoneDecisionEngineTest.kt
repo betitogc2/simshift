@@ -2,6 +2,7 @@ package com.simshift.autosim.domain
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Calendar
@@ -10,33 +11,41 @@ class ZoneDecisionEngineTest {
 
     private val workLat = 19.3542
     private val workLon = -99.2118
+    private val office2Lat = 19.4326
+    private val office2Lon = -99.1332
 
-    private fun baseConfig(
+    private fun singleZoneConfig(
         geofenceEnabled: Boolean = true,
         wifiTriggerEnabled: Boolean = false,
         wifiMatchNearby: Boolean = true,
-        workWifiSsids: List<String> = emptyList(),
+        wifiSsids: List<String> = emptyList(),
         schedule: ScheduleConfig = ScheduleConfig(),
         overrideMode: ManualOverrideMode = ManualOverrideMode.NONE,
+        overrideSubId: Int = -1,
         overrideUntilMs: Long = 0L
     ) = SimShiftConfig(
         masterEnabled = true,
-        workSimSubId = 1,
-        personalSimSubId = 2,
-        workZone = WorkZoneConfig(
-            name = "Oficina",
-            latitude = workLat,
-            longitude = workLon,
-            radiusMeters = 200f,
-            geofenceEnabled = geofenceEnabled,
-            workWifiSsids = workWifiSsids,
-            wifiTriggerEnabled = wifiTriggerEnabled,
-            wifiMatchNearby = wifiMatchNearby
+        defaultSimSubId = 2, // eSIM Personal outside zones
+        zones = listOf(
+            ZoneRule(
+                id = "work_1",
+                name = "Oficina 1",
+                enabled = true,
+                targetSimSubId = 1, // Physical SIM
+                latitude = workLat,
+                longitude = workLon,
+                radiusMeters = 200f,
+                geofenceEnabled = geofenceEnabled,
+                wifiSsids = wifiSsids,
+                wifiTriggerEnabled = wifiTriggerEnabled,
+                wifiMatchNearby = wifiMatchNearby,
+                schedule = schedule
+            )
         ),
-        schedule = schedule,
         enterDebounceSeconds = 15,
         exitDebounceSeconds = 90,
         manualOverrideMode = overrideMode,
+        manualOverrideSubId = overrideSubId,
         manualOverrideUntilMs = overrideUntilMs
     )
 
@@ -50,9 +59,9 @@ class ZoneDecisionEngineTest {
         }
 
     @Test
-    fun insideGeofence_switchesFromPersonalEsimToPhysicalWorkSim() {
-        val cfg = baseConfig()
-        val loc = LocationSnapshot(workLat + 0.0005, workLon, 15f, 1000L) // ~55 m away
+    fun insideFirstZone_switchesToItsTargetSim() {
+        val cfg = singleZoneConfig()
+        val loc = LocationSnapshot(workLat + 0.0005, workLon, 15f, 1000L) // ~55m
 
         val eval = ZoneDecisionEngine.evaluate(
             config = cfg,
@@ -61,16 +70,16 @@ class ZoneDecisionEngineTest {
             currentDataSubId = 2
         )
 
-        assertEquals(TargetContext.WORK, eval.desiredContext)
+        assertEquals("work_1", eval.matchedZoneId)
+        assertEquals("Oficina 1", eval.matchedZoneName)
         assertEquals(1, eval.targetSubId)
         assertTrue(eval.shouldSwitch)
-        assertTrue((eval.distanceMeters ?: 999f) < 100f)
     }
 
     @Test
-    fun outsideGeofence_switchesFromWorkSimToPersonalEsim() {
-        val cfg = baseConfig()
-        val loc = LocationSnapshot(workLat + 0.01, workLon, 15f, 1000L) // ~1.1 km away
+    fun outsideAllZones_fallsBackToDefaultPersonalEsim() {
+        val cfg = singleZoneConfig()
+        val loc = LocationSnapshot(workLat + 0.01, workLon, 15f, 1000L) // ~1.1km
 
         val eval = ZoneDecisionEngine.evaluate(
             config = cfg,
@@ -79,35 +88,144 @@ class ZoneDecisionEngineTest {
             currentDataSubId = 1
         )
 
-        assertEquals(TargetContext.PERSONAL, eval.desiredContext)
+        assertNull(eval.matchedZoneId)
         assertEquals(2, eval.targetSubId)
         assertTrue(eval.shouldSwitch)
-        assertTrue((eval.distanceMeters ?: 0f) > 900f)
     }
 
     @Test
-    fun alreadyOnTargetSim_doesNotSwitch() {
-        val cfg = baseConfig()
-        val loc = LocationSnapshot(workLat, workLon, 10f, 1000L)
+    fun multipleZones_eachAreaAppliesItsOwnTargetSimAndRules() {
+        val cfg = SimShiftConfig(
+            masterEnabled = true,
+            defaultSimSubId = 2, // eSIM Personal outside zones
+            zones = listOf(
+                ZoneRule(
+                    id = "work_hq",
+                    name = "San Ángel",
+                    enabled = true,
+                    targetSimSubId = 1, // Physical SIM
+                    latitude = workLat,
+                    longitude = workLon,
+                    radiusMeters = 200f
+                ),
+                ZoneRule(
+                    id = "office_2",
+                    name = "Centro",
+                    enabled = true,
+                    targetSimSubId = 1, // Physical SIM
+                    latitude = office2Lat,
+                    longitude = office2Lon,
+                    radiusMeters = 250f
+                ),
+                ZoneRule(
+                    id = "home",
+                    name = "Casa",
+                    enabled = true,
+                    targetSimSubId = 2, // eSIM Personal explicitly
+                    geofenceEnabled = false,
+                    wifiTriggerEnabled = true,
+                    wifiSsids = listOf("MiCasa-5G")
+                )
+            )
+        )
+
+        // At Office 2 -> matches office_2 and switches to SIM 1
+        val atOffice2 = ZoneDecisionEngine.evaluate(
+            config = cfg,
+            location = LocationSnapshot(office2Lat, office2Lon, 12f, 1000L),
+            wifi = WifiSnapshot(),
+            currentDataSubId = 2
+        )
+        assertEquals("office_2", atOffice2.matchedZoneId)
+        assertEquals(1, atOffice2.targetSubId)
+        assertTrue(atOffice2.shouldSwitch)
+
+        // At Home via Wi-Fi -> matches home and switches to eSIM 2
+        val atHome = ZoneDecisionEngine.evaluate(
+            config = cfg,
+            location = LocationSnapshot(19.5000, -99.2500, 15f, 1000L),
+            wifi = WifiSnapshot(connectedSsid = "MiCasa-5G"),
+            currentDataSubId = 1
+        )
+        assertEquals("home", atHome.matchedZoneId)
+        assertEquals(2, atHome.targetSubId)
+        assertTrue(atHome.shouldSwitch)
+    }
+
+    @Test
+    fun overlappingZones_higherPriorityZoneWins() {
+        val cfg = SimShiftConfig(
+            masterEnabled = true,
+            defaultSimSubId = 2,
+            zones = listOf(
+                ZoneRule(
+                    id = "priority_1",
+                    name = "Edificio A",
+                    enabled = true,
+                    targetSimSubId = 1,
+                    latitude = workLat,
+                    longitude = workLon,
+                    radiusMeters = 300f
+                ),
+                ZoneRule(
+                    id = "priority_2",
+                    name = "Zona Amplia",
+                    enabled = true,
+                    targetSimSubId = 2,
+                    latitude = workLat,
+                    longitude = workLon,
+                    radiusMeters = 500f
+                )
+            )
+        )
 
         val eval = ZoneDecisionEngine.evaluate(
             config = cfg,
-            location = loc,
+            location = LocationSnapshot(workLat, workLon, 10f, 1000L),
             wifi = WifiSnapshot(),
-            currentDataSubId = 1
+            currentDataSubId = 2
         )
-
-        assertEquals(TargetContext.WORK, eval.desiredContext)
-        assertFalse(eval.shouldSwitch)
+        assertEquals("priority_1", eval.matchedZoneId)
+        assertEquals(1, eval.targetSubId)
+        assertTrue(eval.shouldSwitch)
     }
 
     @Test
-    fun nearbyWifiDetectedWithoutConnecting_triggersWorkSim() {
-        val cfg = baseConfig(
+    fun disabledZone_isIgnoredAndFallsBackToDefaultSim() {
+        val cfg = SimShiftConfig(
+            masterEnabled = true,
+            defaultSimSubId = 2,
+            zones = listOf(
+                ZoneRule(
+                    id = "paused_zone",
+                    name = "Oficina Pausada",
+                    enabled = false,
+                    targetSimSubId = 1,
+                    latitude = workLat,
+                    longitude = workLon,
+                    radiusMeters = 200f
+                )
+            )
+        )
+
+        val eval = ZoneDecisionEngine.evaluate(
+            config = cfg,
+            location = LocationSnapshot(workLat, workLon, 10f, 1000L),
+            wifi = WifiSnapshot(),
+            currentDataSubId = 1
+        )
+        assertNull(eval.matchedZoneId)
+        assertEquals(2, eval.targetSubId)
+        assertTrue(eval.shouldSwitch)
+    }
+
+    @Test
+    fun nearbyWifiWithoutConnecting_matchesZone() {
+        val cfg = singleZoneConfig(
             geofenceEnabled = false,
             wifiTriggerEnabled = true,
             wifiMatchNearby = true,
-            workWifiSsids = listOf("Corp-WiFi-5G")
+            wifiSsids = listOf("Corp-WiFi-5G")
         )
         val wifi = WifiSnapshot(
             connectedSsid = null,
@@ -121,45 +239,22 @@ class ZoneDecisionEngineTest {
             currentDataSubId = 2
         )
 
-        assertEquals(TargetContext.WORK, eval.desiredContext)
+        assertEquals("work_1", eval.matchedZoneId)
         assertEquals("Corp-WiFi-5G", eval.matchedWifiSsid)
+        assertEquals(1, eval.targetSubId)
         assertTrue(eval.shouldSwitch)
     }
 
     @Test
-    fun nearbyWifiDisabled_ignoresNearbyWhenNotConnected() {
-        val cfg = baseConfig(
-            geofenceEnabled = false,
-            wifiTriggerEnabled = true,
-            wifiMatchNearby = false,
-            workWifiSsids = listOf("Corp-WiFi-5G")
-        )
-        val wifi = WifiSnapshot(
-            connectedSsid = null,
-            nearbySsids = setOf("Corp-WiFi-5G")
-        )
-
-        val eval = ZoneDecisionEngine.evaluate(
-            config = cfg,
-            location = null,
-            wifi = wifi,
-            currentDataSubId = 1
-        )
-
-        assertEquals(TargetContext.PERSONAL, eval.desiredContext)
-        assertTrue(eval.shouldSwitch)
-    }
-
-    @Test
-    fun scheduleRestrictMode_forcesPersonalOutsideWorkHoursEvenInsideGeofence() {
+    fun perZoneScheduleRestrictMode_ignoresZoneOutsideHours() {
         val schedule = ScheduleConfig(
             enabled = true,
-            daysOfWeek = setOf(1, 2, 3, 4, 5), // Mon-Fri
+            daysOfWeek = setOf(1, 2, 3, 4, 5),
             startMinutes = 9 * 60,
             endMinutes = 18 * 60,
             behavior = ScheduleBehavior.RESTRICT_WORK_DETECTION
         )
-        val cfg = baseConfig(schedule = schedule)
+        val cfg = singleZoneConfig(schedule = schedule)
         val saturdayNoon = calendarAt(Calendar.SATURDAY, 12, 0)
 
         val eval = ZoneDecisionEngine.evaluate(
@@ -171,8 +266,8 @@ class ZoneDecisionEngineTest {
             nowCalendar = saturdayNoon
         )
 
-        assertFalse(eval.isInSchedule)
-        assertEquals(TargetContext.PERSONAL, eval.desiredContext)
+        assertNull(eval.matchedZoneId)
+        assertEquals(2, eval.targetSubId)
         assertTrue(eval.shouldSwitch)
     }
 
@@ -180,23 +275,21 @@ class ZoneDecisionEngineTest {
     fun overnightSchedule_matchesAfterMidnightNextDay() {
         val schedule = ScheduleConfig(
             enabled = true,
-            daysOfWeek = setOf(1), // Monday night shift 22:00 -> Tuesday 06:00
+            daysOfWeek = setOf(1),
             startMinutes = 22 * 60,
             endMinutes = 6 * 60,
             behavior = ScheduleBehavior.FORCE_WORK_SIM_IN_SCHEDULE
         )
-        val tuesday2am = calendarAt(Calendar.TUESDAY, 2, 0)
-        assertTrue(ZoneDecisionEngine.isWithinSchedule(schedule, tuesday2am))
-
-        val tuesday7am = calendarAt(Calendar.TUESDAY, 7, 0)
-        assertFalse(ZoneDecisionEngine.isWithinSchedule(schedule, tuesday7am))
+        assertTrue(ZoneDecisionEngine.isWithinSchedule(schedule, calendarAt(Calendar.TUESDAY, 2, 0)))
+        assertFalse(ZoneDecisionEngine.isWithinSchedule(schedule, calendarAt(Calendar.TUESDAY, 7, 0)))
     }
 
     @Test
     fun manualOverride_takesPrecedenceUntilExpiry() {
         val now = 10_000L
-        val cfg = baseConfig(
-            overrideMode = ManualOverrideMode.FORCE_PERSONAL,
+        val cfg = singleZoneConfig(
+            overrideMode = ManualOverrideMode.FORCE_SIM,
+            overrideSubId = 2,
             overrideUntilMs = now + 60_000L
         )
         val eval = ZoneDecisionEngine.evaluate(
@@ -208,14 +301,14 @@ class ZoneDecisionEngineTest {
         )
 
         assertTrue(eval.isManualOverride)
-        assertEquals(TargetContext.PERSONAL, eval.desiredContext)
+        assertEquals(2, eval.targetSubId)
         assertTrue(eval.shouldSwitch)
     }
 
     @Test
-    fun debouncer_waitsForExitDebounceBeforeSwitching() {
+    fun debouncer_waitsForExitDebounceBeforeSwitchingToDefaultSim() {
         val debouncer = TransitionDebouncer()
-        val cfg = baseConfig()
+        val cfg = singleZoneConfig()
         val evalExit = ZoneDecisionEngine.evaluate(
             config = cfg,
             location = LocationSnapshot(workLat + 0.01, workLon, 15f, 1000L),

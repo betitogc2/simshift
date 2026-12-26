@@ -55,7 +55,7 @@ fun HistoryDiagnosticsTab(
     onOpenSimManager: () -> Unit,
     onClearHistory: () -> Unit
 ) {
-    val dateFormat = remember { SimpleDateFormat("dd MMM, HH:mm:ss", Locale("es", "MX")) }
+    val dateFormat = remember { SimpleDateFormat("dd MMM, HH:mm:ss", Locale.forLanguageTag("es-MX")) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -66,15 +66,20 @@ fun HistoryDiagnosticsTab(
         item {
             SectionCard(
                 title = "Diagnóstico en vivo",
-                subtitle = "Verifica en tiempo real tus SIMs, Shizuku, ubicación y reglas.",
+                subtitle = "Verifica tus SIMs, Shizuku, ubicación y el estado de cada zona.",
                 icon = Icons.Rounded.BugReport
             ) {
-                DiagnosticRow("SIM de datos activa (subId)", runtime.currentDefaultDataSubId.takeIf { it > 0 }?.toString() ?: "Desconocido")
-                DiagnosticRow("SIM Trabajo asignada", labelForSubId(runtime, config.workSimSubId))
-                DiagnosticRow("eSIM Personal asignada", labelForSubId(runtime, config.personalSimSubId))
+                DiagnosticRow(
+                    "SIM de datos activa",
+                    labelForSubId(runtime, runtime.currentDefaultDataSubId)
+                )
+                DiagnosticRow(
+                    "SIM fuera de zonas",
+                    labelForSubId(runtime, config.defaultSimSubId)
+                )
                 DiagnosticRow(
                     "Shizuku",
-                    "${runtime.health.shizukuStatus.label}" +
+                    runtime.health.shizukuStatus.label +
                         if (runtime.health.shizukuUid >= 0) " (UID ${runtime.health.shizukuUid})" else ""
                 )
                 DiagnosticRow(
@@ -82,21 +87,30 @@ fun HistoryDiagnosticsTab(
                     if (runtime.health.monitorServiceRunning) "En ejecución" else "Detenido"
                 )
                 val locText = runtime.lastLocation?.let { loc ->
-                    val dist = runtime.lastEvaluation?.distanceMeters?.let {
-                        " • ${ZoneDecisionEngine.formatDistance(it)} del trabajo"
-                    }.orEmpty()
-                    String.format(Locale.US, "%.5f, %.5f (±%.0fm)%s", loc.latitude, loc.longitude, loc.accuracyMeters, dist)
+                    String.format(Locale.US, "%.5f, %.5f (±%.0fm)", loc.latitude, loc.longitude, loc.accuracyMeters)
                 } ?: "Sin lectura GPS aún"
                 DiagnosticRow("Último GPS", locText)
                 DiagnosticRow(
                     "Wi-Fi conectado",
                     runtime.lastWifi.connectedSsid ?: "Ninguno (usando datos móviles)"
                 )
-                if (runtime.lastWifi.nearbySsids.isNotEmpty()) {
-                    DiagnosticRow(
-                        "Wi-Fi cercanos detectados",
-                        runtime.lastWifi.nearbySsids.take(4).joinToString(", ")
+
+                val zoneDetails = runtime.lastEvaluation?.zoneDetails.orEmpty()
+                if (zoneDetails.isNotEmpty()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Text(
+                        text = "Estado por lugar",
+                        style = MaterialTheme.typography.titleSmall
                     )
+                    zoneDetails.forEach { d ->
+                        val status = buildList {
+                            add(if (d.isMatched) "ACTIVA" else "fuera")
+                            d.distanceMeters?.let { add(ZoneDecisionEngine.formatDistance(it)) }
+                            d.matchedWifiSsid?.let { add("Wi-Fi:$it") }
+                            add("→ ${labelForSubId(runtime, d.targetSimSubId)}")
+                        }.joinToString(" • ")
+                        DiagnosticRow(d.zoneName, status)
+                    }
                 }
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -173,7 +187,7 @@ fun HistoryDiagnosticsTab(
                             style = MaterialTheme.typography.titleSmall
                         )
                         Text(
-                            text = "Aquí aparecerá cada cambio automático o manual entre tu SIM física y tu eSIM con hora, motivo y motor usado.",
+                            text = "Aquí aparecerá cada cambio automático o manual entre tus líneas con zona, hora, motivo y motor usado.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -201,13 +215,13 @@ private fun DiagnosticRow(label: String, value: String) {
             text = label,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(0.46f)
+            modifier = Modifier.weight(0.42f)
         )
         Text(
             text = value,
             style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.Medium,
-            modifier = Modifier.weight(0.54f)
+            modifier = Modifier.weight(0.58f)
         )
     }
 }
@@ -265,7 +279,7 @@ private fun HistoryEntryCard(
             }
 
             Text(
-                text = "${entry.fromSimLabel} → ${entry.toSimLabel}",
+                text = "${entry.contextLabel} • ${entry.fromSimLabel} → ${entry.toSimLabel}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -298,5 +312,5 @@ private fun HistoryEntryCard(
 private fun labelForSubId(runtime: LiveRuntimeState, subId: Int): String {
     if (subId <= 0) return "Sin asignar"
     val found = runtime.activeSims.firstOrNull { it.subscriptionId == subId }
-    return found?.let { "${it.shortTitle} (subId=$subId)" } ?: "subId=$subId"
+    return found?.shortTitle ?: "subId=$subId"
 }

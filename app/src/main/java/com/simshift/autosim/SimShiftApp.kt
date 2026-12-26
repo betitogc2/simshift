@@ -8,8 +8,6 @@ import com.simshift.autosim.domain.EngineHealthState
 import com.simshift.autosim.domain.LiveRuntimeState
 import com.simshift.autosim.domain.LocationSnapshot
 import com.simshift.autosim.domain.ManualOverrideMode
-import com.simshift.autosim.domain.ShizukuStatus
-import com.simshift.autosim.domain.TargetContext
 import com.simshift.autosim.domain.TransitionDebouncer
 import com.simshift.autosim.domain.ZoneDecisionEngine
 import com.simshift.autosim.location.GeofenceManager
@@ -38,10 +36,6 @@ class RuntimeStateHolder {
 
     fun update(transform: (LiveRuntimeState) -> LiveRuntimeState) {
         _state.update(transform)
-    }
-
-    fun updatePendingAccessibilityLabel(label: String?) {
-        _state.update { it.copy(pendingAccessibilityTargetLabel = label) }
     }
 }
 
@@ -130,7 +124,6 @@ class SimShiftApp : Application() {
         return EngineHealthState(
             shizukuStatus = ShizukuSimSwitcher.getStatus(this),
             shizukuUid = ShizukuSimSwitcher.getUidOrMinusOne(),
-            accessibilityEnabled = false,
             hasPhonePermission = simInspector.hasPhoneStatePermission(),
             hasFineLocation = geofenceManager.hasFineLocation(),
             hasBackgroundLocation = geofenceManager.hasBackgroundLocation(),
@@ -142,7 +135,7 @@ class SimShiftApp : Application() {
 
     fun syncAutomationServices() {
         val config = repository.config.value
-        if (config.masterEnabled && (config.workZone.hasCoordinates || config.workZone.wifiTriggerEnabled || config.schedule.enabled)) {
+        if (config.masterEnabled && config.hasAnyConfiguredTrigger()) {
             geofenceManager.syncGeofence(config)
             if (geofenceManager.hasFineLocation()) {
                 SimShiftMonitorService.start(this)
@@ -159,21 +152,23 @@ class SimShiftApp : Application() {
         triggerSource: String,
         overrideLocation: LocationSnapshot? = null,
         fetchFreshGps: Boolean = false,
+        geofenceHintZoneId: String? = null,
         geofenceHintInside: Boolean? = null,
         bypassDebounce: Boolean = false
     ): HybridSimSwitchCoordinator.SwitchOutcome? = evalMutex.withLock {
         val nowMs = System.currentTimeMillis()
-        // Auto-expire temporary manual override if its deadline passed
         val currentCfg = repository.config.value
-        val config = if (currentCfg.manualOverrideMode != ManualOverrideMode.NONE &&
+        if (currentCfg.manualOverrideMode != ManualOverrideMode.NONE &&
             currentCfg.manualOverrideUntilMs > 0L &&
             nowMs >= currentCfg.manualOverrideUntilMs
         ) {
             repository.updateConfig {
-                it.copy(manualOverrideMode = ManualOverrideMode.NONE, manualOverrideUntilMs = 0L)
+                it.copy(
+                    manualOverrideMode = ManualOverrideMode.NONE,
+                    manualOverrideSubId = -1,
+                    manualOverrideUntilMs = 0L
+                )
             }
-        } else {
-            currentCfg
         }
 
         val sims = simInspector.getActiveSims()
@@ -194,6 +189,7 @@ class SimShiftApp : Application() {
             wifi = wifi,
             currentDataSubId = currentSubId,
             nowMs = nowMs,
+            geofenceHintZoneId = geofenceHintZoneId,
             geofenceHintInside = geofenceHintInside
         )
 
@@ -211,7 +207,8 @@ class SimShiftApp : Application() {
                 lastLocation = location,
                 lastWifi = wifi,
                 lastEvaluation = evaluation,
-                pendingTransitionContext = debounce.pendingContext,
+                pendingTargetSubId = debounce.pendingTargetSubId,
+                pendingContextLabel = debounce.pendingContextLabel,
                 pendingTransitionSinceMs = debounce.pendingSinceMs,
                 health = inspectHealth()
             )
@@ -223,37 +220,31 @@ class SimShiftApp : Application() {
 
         return@withLock switchCoordinator.requestSwitch(
             targetSubId = evaluation.targetSubId,
-            targetContext = evaluation.desiredContext,
+            contextLabel = evaluation.contextLabel,
             triggerSource = "$triggerSource • ${evaluation.reason}"
         )
     }
 
-    fun manualSwitchTo(
-        targetContext: TargetContext,
-        pauseHours: Int? = null,
+    fun manualSwitchToSubId(
+        targetSubId: Int,
+        simLabel: String,
+        pauseHours: Int? = 2,
         onComplete: ((HybridSimSwitchCoordinator.SwitchOutcome) -> Unit)? = null
     ) {
         appScope.launch {
-            val config = repository.config.value
-            val targetSub = if (targetContext == TargetContext.WORK) {
-                config.workSimSubId
-            } else {
-                config.personalSimSubId
-            }
             if (pauseHours != null) {
                 val untilMs = if (pauseHours <= 0) 0L else System.currentTimeMillis() + pauseHours * 3_600_000L
-                val mode = if (targetContext == TargetContext.WORK) {
-                    ManualOverrideMode.FORCE_WORK
-                } else {
-                    ManualOverrideMode.FORCE_PERSONAL
-                }
                 repository.updateConfig {
-                    it.copy(manualOverrideMode = mode, manualOverrideUntilMs = untilMs)
+                    it.copy(
+                        manualOverrideMode = ManualOverrideMode.FORCE_SIM,
+                        manualOverrideSubId = targetSubId,
+                        manualOverrideUntilMs = untilMs
+                    )
                 }
             }
             val outcome = switchCoordinator.requestSwitch(
-                targetSubId = targetSub,
-                targetContext = targetContext,
+                targetSubId = targetSubId,
+                contextLabel = "Manual ($simLabel)",
                 triggerSource = if (pauseHours != null) "Cambio manual (pausa ${pauseHours}h)" else "Cambio manual desde app"
             )
             refreshHealthAndSims()
@@ -264,7 +255,11 @@ class SimShiftApp : Application() {
     fun clearManualOverrideAndReevaluate() {
         debouncer.reset()
         repository.updateConfig {
-            it.copy(manualOverrideMode = ManualOverrideMode.NONE, manualOverrideUntilMs = 0L)
+            it.copy(
+                manualOverrideMode = ManualOverrideMode.NONE,
+                manualOverrideSubId = -1,
+                manualOverrideUntilMs = 0L
+            )
         }
         appScope.launch {
             evaluateAndSwitchIfNeeded(

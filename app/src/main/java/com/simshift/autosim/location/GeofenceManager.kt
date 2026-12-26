@@ -55,37 +55,38 @@ class GeofenceManager(private val context: Context) {
     @SuppressLint("MissingPermission")
     fun syncGeofence(config: SimShiftConfig) {
         val pendingIntent = buildGeofencePendingIntent()
-        // Always clear existing geofence first so coordinate/radius updates apply cleanly
+        // Always clear existing geofences first so coordinate/radius/list changes apply cleanly
         geofencingClient.removeGeofences(pendingIntent).addOnCompleteListener {
-            val zone = config.workZone
-            if (!config.masterEnabled || !zone.geofenceEnabled || !zone.hasCoordinates) {
-                return@addOnCompleteListener
-            }
-            if (!hasFineLocation()) return@addOnCompleteListener
+            if (!config.masterEnabled || !hasFineLocation()) return@addOnCompleteListener
+
+            val activeGeoZones = config.zones.filter { it.enabled && it.geofenceEnabled && it.hasCoordinates }
+            if (activeGeoZones.isEmpty()) return@addOnCompleteListener
 
             val loiterMs = (config.enterDebounceSeconds.coerceIn(5, 300)) * 1000
-            val geofence = Geofence.Builder()
-                .setRequestId(WORK_GEOFENCE_ID)
-                .setCircularRegion(
-                    zone.latitude!!,
-                    zone.longitude!!,
-                    zone.radiusMeters.coerceIn(80f, 1500f)
-                )
-                .setExpirationDuration(Geofence.NEVER_EXPIRE)
-                .setLoiteringDelay(loiterMs)
-                .setNotificationResponsiveness(15_000)
-                .setTransitionTypes(
-                    Geofence.GEOFENCE_TRANSITION_ENTER or
-                        Geofence.GEOFENCE_TRANSITION_DWELL or
-                        Geofence.GEOFENCE_TRANSITION_EXIT
-                )
-                .build()
+            val geofences = activeGeoZones.map { zone ->
+                Geofence.Builder()
+                    .setRequestId(requestIdForZone(zone.id))
+                    .setCircularRegion(
+                        zone.latitude!!,
+                        zone.longitude!!,
+                        zone.radiusMeters.coerceIn(80f, 1500f)
+                    )
+                    .setExpirationDuration(Geofence.NEVER_EXPIRE)
+                    .setLoiteringDelay(loiterMs)
+                    .setNotificationResponsiveness(15_000)
+                    .setTransitionTypes(
+                        Geofence.GEOFENCE_TRANSITION_ENTER or
+                            Geofence.GEOFENCE_TRANSITION_DWELL or
+                            Geofence.GEOFENCE_TRANSITION_EXIT
+                    )
+                    .build()
+            }
 
             val request = GeofencingRequest.Builder()
                 .setInitialTrigger(
                     GeofencingRequest.INITIAL_TRIGGER_ENTER or GeofencingRequest.INITIAL_TRIGGER_DWELL
                 )
-                .addGeofence(geofence)
+                .addGeofences(geofences)
                 .build()
 
             runCatching {
@@ -166,7 +167,18 @@ class GeofenceManager(private val context: Context) {
     }
 
     companion object {
-        const val WORK_GEOFENCE_ID = "simshift_work_zone"
+        private const val ZONE_PREFIX = "simshift_zone_"
         private const val GEOFENCE_REQ_CODE = 5101
+
+        fun requestIdForZone(zoneId: String): String = "$ZONE_PREFIX$zoneId"
+
+        fun zoneIdFromRequestId(requestId: String?): String? {
+            if (requestId.isNullOrBlank()) return null
+            return if (requestId.startsWith(ZONE_PREFIX)) {
+                requestId.removePrefix(ZONE_PREFIX)
+            } else {
+                requestId
+            }
+        }
     }
 }

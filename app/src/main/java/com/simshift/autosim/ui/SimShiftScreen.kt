@@ -1,9 +1,12 @@
 package com.simshift.autosim.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,26 +19,27 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccessibilityNew
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BatteryAlert
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.PauseCircle
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SimCard
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -70,16 +74,16 @@ import androidx.compose.ui.unit.dp
 import com.simshift.autosim.domain.LiveRuntimeState
 import com.simshift.autosim.domain.ShizukuStatus
 import com.simshift.autosim.domain.SimShiftConfig
-import com.simshift.autosim.domain.SimSlotInfo
 import com.simshift.autosim.domain.SwitchLogEntry
-import com.simshift.autosim.domain.TargetContext
 import com.simshift.autosim.domain.ZoneDecisionEngine
+import com.simshift.autosim.domain.ZoneRule
 import com.simshift.autosim.ui.theme.AppTheme
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -87,11 +91,11 @@ fun SimShiftScreen(
     configFlow: StateFlow<SimShiftConfig>,
     runtimeFlow: StateFlow<LiveRuntimeState>,
     historyFlow: StateFlow<List<SwitchLogEntry>>,
-    isCapturingLocation: Boolean,
+    capturingZoneId: String?,
     onUpdateConfig: ((SimShiftConfig) -> SimShiftConfig) -> Unit,
-    onManualSwitch: (TargetContext, Int?) -> Unit,
+    onManualSwitchSubId: (Int, String, Int?) -> Unit,
     onResumeAutomatic: () -> Unit,
-    onCaptureCurrentLocation: () -> Unit,
+    onCaptureLocationForZone: (String) -> Unit,
     onEvaluateNow: () -> Unit,
     onScanWifi: () -> Unit,
     onRequestCorePermissions: () -> Unit,
@@ -99,7 +103,6 @@ fun SimShiftScreen(
     onRequestShizukuPermission: () -> Unit,
     onOpenShizuku: () -> Unit,
     onOpenDevSettings: () -> Unit,
-    onOpenAccessibilitySettings: () -> Unit,
     onOpenBatterySettings: () -> Unit,
     onOpenSimManager: () -> Unit,
     onClearHistory: () -> Unit
@@ -109,6 +112,7 @@ fun SimShiftScreen(
     val history by historyFlow.collectAsState()
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var selectedZoneId by rememberSaveable { mutableStateOf(config.zones.firstOrNull()?.id) }
     var showAboutSheet by remember { mutableStateOf(false) }
     var showShizukuGuide by remember { mutableStateOf(false) }
 
@@ -195,7 +199,7 @@ fun SimShiftScreen(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
                     icon = { Icon(Icons.Rounded.LocationOn, contentDescription = null) },
-                    label = { Text("Zona y Reglas") }
+                    label = { Text("Zonas y Reglas") }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 2,
@@ -216,22 +220,38 @@ fun SimShiftScreen(
                 0 -> DashboardTab(
                     config = config,
                     runtime = runtime,
-                    onManualSwitch = { ctx, hrs ->
-                        onManualSwitch(ctx, hrs)
-                        showMessage(
-                            if (ctx == TargetContext.WORK) "Solicitando datos en SIM de trabajo…"
-                            else "Solicitando datos en eSIM personal…"
-                        )
+                    onManualSwitchSubId = { subId, label, hrs ->
+                        onManualSwitchSubId(subId, label, hrs)
+                        showMessage("Solicitando datos en $label…")
                     },
                     onResumeAutomatic = {
                         onResumeAutomatic()
                         showMessage("Modo automático reanudado.")
                     },
                     onUpdateConfig = onUpdateConfig,
-                    onOpenZoneTab = { selectedTab = 1 },
+                    onEditZone = { zoneId ->
+                        selectedZoneId = zoneId
+                        selectedTab = 1
+                    },
+                    onAddZoneAndEdit = {
+                        val defaultPhysical = runtime.activeSims.firstOrNull { !it.isEmbedded }?.subscriptionId
+                            ?: runtime.activeSims.firstOrNull()?.subscriptionId
+                            ?: -1
+                        val nextNum = config.zones.size + 1
+                        val newZone = ZoneRule(
+                            id = UUID.randomUUID().toString(),
+                            name = "Lugar $nextNum",
+                            enabled = true,
+                            targetSimSubId = defaultPhysical,
+                            radiusMeters = 200f,
+                            geofenceEnabled = true
+                        )
+                        onUpdateConfig { cfg -> cfg.copy(zones = cfg.zones + newZone) }
+                        selectedZoneId = newZone.id
+                        selectedTab = 1
+                    },
                     onOpenShizukuGuide = { showShizukuGuide = true },
                     onRequestShizukuPermission = onRequestShizukuPermission,
-                    onOpenAccessibilitySettings = onOpenAccessibilitySettings,
                     onRequestCorePermissions = onRequestCorePermissions,
                     onRequestBackgroundLocation = onRequestBackgroundLocation,
                     onOpenBatterySettings = onOpenBatterySettings
@@ -239,8 +259,10 @@ fun SimShiftScreen(
                 1 -> ZoneRulesTab(
                     config = config,
                     runtime = runtime,
-                    isCapturingLocation = isCapturingLocation,
-                    onCaptureCurrentLocation = onCaptureCurrentLocation,
+                    selectedZoneId = selectedZoneId,
+                    onSelectZoneId = { selectedZoneId = it },
+                    capturingZoneId = capturingZoneId,
+                    onCaptureLocationForZone = onCaptureLocationForZone,
                     onUpdateConfig = onUpdateConfig,
                     onScanWifi = {
                         onScanWifi()
@@ -254,7 +276,7 @@ fun SimShiftScreen(
                     history = history,
                     onEvaluateNow = {
                         onEvaluateNow()
-                        showMessage("Evaluando zona y SIM de datos…")
+                        showMessage("Evaluando zonas y SIM de datos…")
                     },
                     onOpenSimManager = onOpenSimManager,
                     onClearHistory = {
@@ -280,28 +302,27 @@ fun SimShiftScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DashboardTab(
     config: SimShiftConfig,
     runtime: LiveRuntimeState,
-    onManualSwitch: (TargetContext, Int?) -> Unit,
+    onManualSwitchSubId: (Int, String, Int?) -> Unit,
     onResumeAutomatic: () -> Unit,
     onUpdateConfig: ((SimShiftConfig) -> SimShiftConfig) -> Unit,
-    onOpenZoneTab: () -> Unit,
+    onEditZone: (String) -> Unit,
+    onAddZoneAndEdit: () -> Unit,
     onOpenShizukuGuide: () -> Unit,
     onRequestShizukuPermission: () -> Unit,
-    onOpenAccessibilitySettings: () -> Unit,
     onRequestCorePermissions: () -> Unit,
     onRequestBackgroundLocation: () -> Unit,
     onOpenBatterySettings: () -> Unit
 ) {
     val sem = AppTheme.semantic
     val activeSim = runtime.activeSims.firstOrNull { it.subscriptionId == runtime.currentDefaultDataSubId }
-    val workSim = runtime.activeSims.firstOrNull { it.subscriptionId == config.workSimSubId }
-    val personalSim = runtime.activeSims.firstOrNull { it.subscriptionId == config.personalSimSubId }
     val nowMs = System.currentTimeMillis()
     val overrideActive = config.isOverrideActive(nowMs)
-    val timeFormat = remember { SimpleDateFormat("HH:mm", Locale("es", "MX")) }
+    val timeFormat = remember { SimpleDateFormat("HH:mm", Locale.forLanguageTag("es-MX")) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -310,21 +331,22 @@ private fun DashboardTab(
     ) {
         // 1. Hero Live Status Card
         item {
-            val isWork = runtime.lastEvaluation?.desiredContext == TargetContext.WORK
+            val eval = runtime.lastEvaluation
+            val isInZone = eval?.isInsideAnyZone == true
             val badgeBg = when {
                 overrideActive -> sem.warningContainer
-                isWork -> MaterialTheme.colorScheme.primaryContainer
+                isInZone -> MaterialTheme.colorScheme.primaryContainer
                 else -> sem.successContainer
             }
             val badgeFg = when {
                 overrideActive -> sem.onWarningContainer
-                isWork -> MaterialTheme.colorScheme.onPrimaryContainer
+                isInZone -> MaterialTheme.colorScheme.onPrimaryContainer
                 else -> sem.onSuccessContainer
             }
             val statusBadgeText = when {
-                overrideActive -> "Manual (${config.manualOverrideMode.label})"
-                !config.workZone.hasCoordinates && !config.workZone.wifiTriggerEnabled -> "Sin zona configurada"
-                runtime.lastEvaluation != null -> runtime.lastEvaluation.desiredContext.label
+                overrideActive -> "Manual"
+                !config.hasAnyConfiguredTrigger() -> "Sin zonas listas"
+                eval != null -> eval.contextLabel
                 else -> "Listo para evaluar"
             }
 
@@ -343,7 +365,7 @@ private fun DashboardTab(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Datos móviles activos",
                                 style = MaterialTheme.typography.labelMedium,
@@ -368,11 +390,11 @@ private fun DashboardTab(
                         }
                     }
 
-                    val evalReason = runtime.lastEvaluation?.reason
-                        ?: if (config.workZone.hasCoordinates) {
-                            "Zona «${config.workZone.name}» (${config.workZone.radiusMeters.toInt()} m) lista."
+                    val evalReason = eval?.reason
+                        ?: if (config.hasAnyConfiguredTrigger()) {
+                            "Monitoreando ${config.zones.count { it.enabled }} lugar(es) configurado(s)."
                         } else {
-                            "Fija tu ubicación de trabajo en «Zona y Reglas» para activar el cambio automático."
+                            "Fija la ubicación o Wi-Fi de tus lugares en «Zonas y Reglas»."
                         }
                     Text(
                         text = evalReason,
@@ -380,27 +402,13 @@ private fun DashboardTab(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
-                    if (runtime.pendingTransitionContext != null) {
+                    if (runtime.pendingTargetSubId > 0) {
                         Surface(
                             shape = RoundedCornerShape(10.dp),
                             color = sem.warningContainer
                         ) {
                             Text(
-                                text = "Anti-rebote en curso: confirmando cambio a ${runtime.pendingTransitionContext.label}…",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = sem.onWarningContainer,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                            )
-                        }
-                    }
-
-                    if (!runtime.pendingAccessibilityTargetLabel.isNullOrBlank()) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = sem.warningContainer
-                        ) {
-                            Text(
-                                text = "En cola al desbloquear: ${runtime.pendingAccessibilityTargetLabel}",
+                                text = "Anti-rebote en curso: confirmando cambio (${runtime.pendingContextLabel ?: ""})…",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = sem.onWarningContainer,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
@@ -449,70 +457,174 @@ private fun DashboardTab(
                         }
                     }
 
-                    // Instant Manual Switch Buttons
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        val isCurrentlyWork = activeSim != null && activeSim.subscriptionId == config.workSimSubId
-                        FilledTonalButton(
-                            onClick = { onManualSwitch(TargetContext.WORK, 2) },
-                            enabled = config.workSimSubId > 0,
-                            colors = if (isCurrentlyWork) {
-                                ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                            } else {
-                                ButtonDefaults.filledTonalButtonColors()
-                            },
-                            modifier = Modifier.weight(1f)
+                    // Instant Manual Switch Buttons for all detected SIMs
+                    if (runtime.activeSims.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(Icons.Rounded.Work, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = workSim?.compactLabel ?: "SIM Trabajo",
-                                maxLines = 1
-                            )
-                        }
-
-                        FilledTonalButton(
-                            onClick = { onManualSwitch(TargetContext.PERSONAL, 2) },
-                            enabled = config.personalSimSubId > 0,
-                            colors = if (!isCurrentlyWork && activeSim != null) {
-                                ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = sem.successContainer,
-                                    contentColor = sem.onSuccessContainer
-                                )
-                            } else {
-                                ButtonDefaults.filledTonalButtonColors()
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Rounded.Person, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = personalSim?.compactLabel ?: "eSIM Personal",
-                                maxLines = 1
-                            )
-                        }
-                    }
-
-                    if (!config.workZone.hasCoordinates && !config.workZone.wifiTriggerEnabled) {
-                        Button(
-                            onClick = onOpenZoneTab,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Rounded.LocationOn, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Configurar ubicación del trabajo")
+                            runtime.activeSims.take(2).forEach { sim ->
+                                val isCurrent = sim.subscriptionId == runtime.currentDefaultDataSubId
+                                FilledTonalButton(
+                                    onClick = { onManualSwitchSubId(sim.subscriptionId, sim.shortTitle, 2) },
+                                    colors = if (isCurrent) {
+                                        ButtonDefaults.filledTonalButtonColors(
+                                            containerColor = if (sim.isEmbedded) sem.successContainer else MaterialTheme.colorScheme.primaryContainer,
+                                            contentColor = if (sim.isEmbedded) sem.onSuccessContainer else MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    } else {
+                                        ButtonDefaults.filledTonalButtonColors()
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Rounded.SimCard, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = "${sim.compactLabel} (${sim.typeLabel})",
+                                        maxLines = 1
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
         }
 
-        // 2. Engine & Permissions Readiness Card
+        // 2. Configured Zones Summary + Default Outside-Zones SIM
+        item {
+            SectionCard(
+                title = "Tus lugares y SIM por defecto",
+                subtitle = "Toca cualquier lugar para editar sus reglas o agrega más áreas.",
+                icon = Icons.Rounded.LocationOn
+            ) {
+                config.zones.forEach { zone ->
+                    val targetSim = runtime.activeSims.firstOrNull { it.subscriptionId == zone.targetSimSubId }
+                    val matchDetail = runtime.lastEvaluation?.zoneDetails?.firstOrNull { it.zoneId == zone.id }
+                    val isMatchedNow = runtime.lastEvaluation?.matchedZoneId == zone.id
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isMatchedNow) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                        else MaterialTheme.colorScheme.surfaceContainer,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isMatchedNow) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onEditZone(zone.id) }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = zone.name.ifBlank { "Lugar" },
+                                        style = MaterialTheme.typography.titleSmall
+                                    )
+                                    if (!zone.enabled) {
+                                        Text(
+                                            text = "(Pausado)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                val summaryParts = buildList {
+                                    add("→ ${targetSim?.shortTitle ?: "Sin SIM"}")
+                                    if (zone.geofenceEnabled && zone.hasCoordinates) {
+                                        val distStr = matchDetail?.distanceMeters?.let {
+                                            " (${ZoneDecisionEngine.formatDistance(it)})"
+                                        }.orEmpty()
+                                        add("GPS ${zone.radiusMeters.toInt()}m$distStr")
+                                    }
+                                    if (zone.wifiTriggerEnabled && zone.wifiSsids.isNotEmpty()) {
+                                        add("Wi-Fi (${zone.wifiSsids.size})")
+                                    }
+                                    if (zone.schedule.enabled) {
+                                        add("Horario")
+                                    }
+                                }
+                                Text(
+                                    text = summaryParts.joinToString(" • "),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = "Editar lugar",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = onAddZoneAndEdit,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Agregar otro lugar")
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                // Default SIM outside all zones
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Public,
+                        contentDescription = null,
+                        tint = sem.success,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Column {
+                        Text("Fuera de todos los lugares (por defecto)", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            text = "SIM de datos cuando sales de tus zonas configuradas.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                if (runtime.activeSims.isEmpty()) {
+                    Text(
+                        text = "Concede permiso de Teléfono para detectar tus líneas.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        runtime.activeSims.forEach { sim ->
+                            FilterChip(
+                                selected = config.defaultSimSubId == sim.subscriptionId,
+                                onClick = {
+                                    onUpdateConfig { it.copy(defaultSimSubId = sim.subscriptionId) }
+                                },
+                                label = { Text(sim.shortTitle) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Engine & Permissions Readiness Card
         item {
             val h = runtime.health
             SectionCard(
@@ -520,10 +632,8 @@ private fun DashboardTab(
                 subtitle = "Shizuku realiza el cambio silencioso con pantalla apagada; si se detiene al reiniciar, recibes notificación en 1 toque.",
                 icon = Icons.Rounded.Security
             ) {
-                // Shizuku status row
                 val shizukuOk = h.shizukuStatus == ShizukuStatus.READY
                 StatusActionRow(
-                    icon = Icons.Rounded.Bolt,
                     title = "Shizuku (Motor silencioso)",
                     subtitle = h.shizukuStatus.label,
                     isOk = shizukuOk,
@@ -544,10 +654,8 @@ private fun DashboardTab(
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                // Core permissions row
                 val coreOk = h.hasPhonePermission && h.hasFineLocation && h.hasNotificationsPermission
                 StatusActionRow(
-                    icon = Icons.Rounded.LocationOn,
                     title = "Teléfono, GPS y notificaciones",
                     subtitle = if (coreOk) "Permisos base concedidos" else "Necesarios para detectar SIMs y ubicación",
                     isOk = coreOk,
@@ -558,9 +666,8 @@ private fun DashboardTab(
                 if (h.hasFineLocation && !h.hasBackgroundLocation) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     StatusActionRow(
-                        icon = Icons.Rounded.LocationOn,
                         title = "Ubicación «Permitir todo el tiempo»",
-                        subtitle = "Requerida para que la geocerca funcione con la app cerrada",
+                        subtitle = "Requerida para que las geocercas funcionen con la app cerrada",
                         isOk = false,
                         actionLabel = "Permitir",
                         onAction = onRequestBackgroundLocation
@@ -570,7 +677,6 @@ private fun DashboardTab(
                 if (!h.ignoringBatteryOptimizations) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     StatusActionRow(
-                        icon = Icons.Rounded.BatteryAlert,
                         title = "Batería sin restricciones",
                         subtitle = "Evita que One UI duerma el servicio de geocerca en segundo plano",
                         isOk = false,
@@ -581,162 +687,12 @@ private fun DashboardTab(
             }
         }
 
-        // 3. Dual-SIM Assignment Card
-        item {
-            SectionCard(
-                title = "Asignación de líneas Dual-SIM",
-                subtitle = "Define qué línea usar para Internet en el trabajo y cuál al salir.",
-                icon = Icons.Rounded.SimCard
-            ) {
-                if (runtime.activeSims.isEmpty()) {
-                    Text(
-                        text = "Concede el permiso de Teléfono (o autoriza Shizuku) para detectar tu SIM física y tu eSIM.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
-                    runtime.activeSims.forEach { sim ->
-                        SimAssignmentRow(
-                            sim = sim,
-                            isAssignedWork = sim.subscriptionId == config.workSimSubId,
-                            isAssignedPersonal = sim.subscriptionId == config.personalSimSubId,
-                            onSetWork = {
-                                onUpdateConfig { cfg ->
-                                    val other = runtime.activeSims
-                                        .firstOrNull { it.subscriptionId != sim.subscriptionId }
-                                        ?.subscriptionId ?: cfg.personalSimSubId
-                                    cfg.copy(
-                                        workSimSubId = sim.subscriptionId,
-                                        personalSimSubId = if (cfg.personalSimSubId == sim.subscriptionId) other else cfg.personalSimSubId
-                                    )
-                                }
-                            },
-                            onSetPersonal = {
-                                onUpdateConfig { cfg ->
-                                    val other = runtime.activeSims
-                                        .firstOrNull { it.subscriptionId != sim.subscriptionId }
-                                        ?.subscriptionId ?: cfg.workSimSubId
-                                    cfg.copy(
-                                        personalSimSubId = sim.subscriptionId,
-                                        workSimSubId = if (cfg.workSimSubId == sim.subscriptionId) other else cfg.workSimSubId
-                                    )
-                                }
-                            }
-                        )
-                    }
-                }
-            }
-        }
-
         item { Spacer(Modifier.height(12.dp)) }
     }
 }
 
 @Composable
-private fun SimAssignmentRow(
-    sim: SimSlotInfo,
-    isAssignedWork: Boolean,
-    isAssignedPersonal: Boolean,
-    onSetWork: () -> Unit,
-    onSetPersonal: () -> Unit
-) {
-    val sem = AppTheme.semantic
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = sim.shortTitle,
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                    Text(
-                        text = "Ranura ${sim.slotIndex + 1} • ${sim.carrierName.ifBlank { "Operadora" }} • subId ${sim.subscriptionId}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                if (sim.isDefaultData) {
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = sem.successContainer
-                    ) {
-                        Text(
-                            text = "Datos activos",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = sem.onSuccessContainer,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (isAssignedWork) {
-                    Button(
-                        onClick = onSetWork,
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(vertical = 6.dp)
-                    ) {
-                        Icon(Icons.Rounded.Work, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text("Trabajo ✓", style = MaterialTheme.typography.labelMedium)
-                    }
-                } else {
-                    OutlinedButton(
-                        onClick = onSetWork,
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(vertical = 6.dp)
-                    ) {
-                        Text("Usar en Trabajo", style = MaterialTheme.typography.labelMedium)
-                    }
-                }
-
-                if (isAssignedPersonal) {
-                    Button(
-                        onClick = onSetPersonal,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = sem.success,
-                            contentColor = sem.onSuccess
-                        ),
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(vertical = 6.dp)
-                    ) {
-                        Icon(Icons.Rounded.Person, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text("Personal ✓", style = MaterialTheme.typography.labelMedium)
-                    }
-                } else {
-                    OutlinedButton(
-                        onClick = onSetPersonal,
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(vertical = 6.dp)
-                    ) {
-                        Text("Usar Personal", style = MaterialTheme.typography.labelMedium)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun StatusActionRow(
-    icon: ImageVector,
     title: String,
     subtitle: String,
     isOk: Boolean,

@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import com.simshift.autosim.SimShiftApp
 import com.simshift.autosim.domain.ManualOverrideMode
-import com.simshift.autosim.domain.TargetContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -27,13 +26,11 @@ class NotificationActionReceiver : BroadcastReceiver() {
                     }
                     ACTION_RETRY_SWITCH -> {
                         val subId = intent.getIntExtra(EXTRA_TARGET_SUB_ID, -1)
-                        val ctxName = intent.getStringExtra(EXTRA_TARGET_CONTEXT)
-                        val ctx = runCatching { TargetContext.valueOf(ctxName ?: "") }
-                            .getOrDefault(TargetContext.PERSONAL)
+                        val ctxLabel = intent.getStringExtra(EXTRA_CONTEXT_LABEL).orEmpty().ifBlank { "Reintento" }
                         if (subId > 0) {
                             SimShiftApp.instance.switchCoordinator.requestSwitch(
                                 targetSubId = subId,
-                                targetContext = ctx,
+                                contextLabel = ctxLabel,
                                 triggerSource = "Reintento manual desde notificación"
                             )
                         }
@@ -42,6 +39,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                         SimShiftApp.instance.repository.updateConfig {
                             it.copy(
                                 manualOverrideMode = ManualOverrideMode.NONE,
+                                manualOverrideSubId = -1,
                                 manualOverrideUntilMs = 0L
                             )
                         }
@@ -63,6 +61,6 @@ class NotificationActionReceiver : BroadcastReceiver() {
         const val ACTION_RETRY_SWITCH = "com.simshift.autosim.ACTION_RETRY_SWITCH"
         const val ACTION_RESUME_AUTO = "com.simshift.autosim.ACTION_RESUME_AUTO"
         const val EXTRA_TARGET_SUB_ID = "extra_target_sub_id"
-        const val EXTRA_TARGET_CONTEXT = "extra_target_context"
+        const val EXTRA_CONTEXT_LABEL = "extra_context_label"
     }
 }

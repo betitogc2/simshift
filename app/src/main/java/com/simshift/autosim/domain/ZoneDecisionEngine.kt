@@ -8,19 +8,12 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Pure Kotlin decision engine that determines whether the device should use
- * the Work SIM (physical SIM) or Personal SIM (eSIM) based on:
- * - Manual override
- * - Geofence GPS distance
- * - Work Wi-Fi (connected or nearby scan results)
- * - Optional work schedule
- * Plus anti-bounce debounce tracking to avoid GPS drift flapping.
+ * Pure Kotlin multi-zone decision engine that evaluates all enabled [ZoneRule] entries
+ * (each with its own GPS geofence, Wi-Fi list, schedule, and target SIM) and falls back
+ * to [SimShiftConfig.defaultSimSubId] when outside all configured areas.
  */
 object ZoneDecisionEngine {
 
-    /**
-     * Haversine great-circle distance in meters between two WGS84 coordinates.
-     */
     fun distanceMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Float {
         val earthRadiusMeters = 6_371_000.0
         val dLat = Math.toRadians(lat2 - lat1)
@@ -34,10 +27,6 @@ object ZoneDecisionEngine {
         return (earthRadiusMeters * c).toFloat()
     }
 
-    /**
-     * Evaluates whether [nowCalendar] falls inside the configured work schedule.
-     * Supports normal daytime schedules (e.g. 08:00-19:00) and overnight shifts (e.g. 22:00-06:00).
-     */
     fun isWithinSchedule(schedule: ScheduleConfig, nowCalendar: Calendar): Boolean {
         if (!schedule.enabled) return true
         val isoDay = calendarDayToIso(nowCalendar.get(Calendar.DAY_OF_WEEK))
@@ -48,7 +37,6 @@ object ZoneDecisionEngine {
         return if (start <= end) {
             isoDay in schedule.daysOfWeek && minutesNow in start until end
         } else {
-            // Overnight shift (e.g. 22:00 -> 06:00)
             val prevIsoDay = if (isoDay == 1) 7 else isoDay - 1
             (isoDay in schedule.daysOfWeek && minutesNow >= start) ||
                 (prevIsoDay in schedule.daysOfWeek && minutesNow < end)
@@ -73,9 +61,9 @@ object ZoneDecisionEngine {
         return trimmed
     }
 
-    fun findMatchedWorkWifi(zone: WorkZoneConfig, wifi: WifiSnapshot): String? {
-        if (!zone.wifiTriggerEnabled || zone.workWifiSsids.isEmpty()) return null
-        val configured = zone.workWifiSsids
+    fun findMatchedWifi(zone: ZoneRule, wifi: WifiSnapshot): String? {
+        if (!zone.wifiTriggerEnabled || zone.wifiSsids.isEmpty()) return null
+        val configured = zone.wifiSsids
             .map { normalizeSsid(it) }
             .filter { it.isNotEmpty() }
         if (configured.isEmpty()) return null
@@ -103,138 +91,139 @@ object ZoneDecisionEngine {
         currentDataSubId: Int,
         nowMs: Long = System.currentTimeMillis(),
         nowCalendar: Calendar = Calendar.getInstance().apply { timeInMillis = nowMs },
+        geofenceHintZoneId: String? = null,
         geofenceHintInside: Boolean? = null
     ): ZoneEvaluation {
-        val zone = config.workZone
-        val distance: Float? = if (zone.hasCoordinates && location != null) {
-            distanceMeters(zone.latitude!!, zone.longitude!!, location.latitude, location.longitude)
-        } else {
-            null
-        }
-        val matchedWifi = findMatchedWorkWifi(zone, wifi)
-        val inSchedule = isWithinSchedule(config.schedule, nowCalendar)
-
-        // 1. Check manual override first
-        if (config.isOverrideActive(nowMs)) {
-            val ctx = if (config.manualOverrideMode == ManualOverrideMode.FORCE_WORK) {
-                TargetContext.WORK
+        // Compute telemetry for all enabled zones first
+        val details = config.zones.filter { it.enabled }.map { zone ->
+            val distance: Float? = if (zone.hasCoordinates && location != null) {
+                distanceMeters(zone.latitude!!, zone.longitude!!, location.latitude, location.longitude)
             } else {
-                TargetContext.PERSONAL
+                null
             }
-            val targetSub = if (ctx == TargetContext.WORK) config.workSimSubId else config.personalSimSubId
-            return ZoneEvaluation(
-                desiredContext = ctx,
-                targetSubId = targetSub,
-                currentDataSubId = currentDataSubId,
-                shouldSwitch = targetSub > 0 && currentDataSubId != targetSub,
-                reason = "Anulación manual activa (${config.manualOverrideMode.label})",
+            val matchedWifi = findMatchedWifi(zone, wifi)
+            val inSchedule = isWithinSchedule(zone.schedule, nowCalendar)
+
+            val insideByGps: Boolean = when {
+                !zone.geofenceEnabled || !zone.hasCoordinates -> false
+                distance != null -> distance <= zone.radiusMeters
+                geofenceHintZoneId == zone.id && geofenceHintInside != null -> geofenceHintInside
+                else -> false
+            }
+            val insideByWifi: Boolean = matchedWifi != null
+            val physicallyInZone: Boolean = insideByGps || insideByWifi
+
+            val isMatched: Boolean = if (zone.schedule.enabled) {
+                when (zone.schedule.behavior) {
+                    ScheduleBehavior.RESTRICT_WORK_DETECTION -> inSchedule && physicallyInZone
+                    ScheduleBehavior.FORCE_WORK_SIM_IN_SCHEDULE -> physicallyInZone || inSchedule
+                }
+            } else {
+                physicallyInZone
+            }
+
+            ZoneMatchDetail(
+                zoneId = zone.id,
+                zoneName = zone.name.ifBlank { "Zona" },
                 distanceMeters = distance,
                 matchedWifiSsid = matchedWifi,
                 isInSchedule = inSchedule,
-                isManualOverride = true
+                isMatched = isMatched,
+                targetSimSubId = zone.targetSimSubId
             )
         }
 
-        // 2. Evaluate physical presence at work via GPS geofence and/or Wi-Fi
-        val insideByGps: Boolean? = when {
-            !zone.geofenceEnabled || !zone.hasCoordinates -> null
-            distance != null -> distance <= zone.radiusMeters
-            geofenceHintInside != null -> geofenceHintInside
-            else -> null
-        }
-        val insideByWifi: Boolean = matchedWifi != null
-        val physicallyAtWork: Boolean = (insideByGps == true) || insideByWifi
+        val nearest = details.filter { it.distanceMeters != null }.minByOrNull { it.distanceMeters!! }
 
-        // 3. Apply optional schedule rules
-        val desiredContext: TargetContext
-        val reason: String
-
-        if (config.schedule.enabled) {
-            when (config.schedule.behavior) {
-                ScheduleBehavior.RESTRICT_WORK_DETECTION -> {
-                    if (!inSchedule) {
-                        desiredContext = TargetContext.PERSONAL
-                        reason = "Fuera del horario laboral → eSIM personal"
-                    } else if (physicallyAtWork) {
-                        desiredContext = TargetContext.WORK
-                        reason = buildWorkReason(zone.name, distance, matchedWifi)
-                    } else {
-                        desiredContext = TargetContext.PERSONAL
-                        reason = buildPersonalReason(zone.name, distance, zone.geofenceEnabled && zone.hasCoordinates, zone.wifiTriggerEnabled)
-                    }
-                }
-                ScheduleBehavior.FORCE_WORK_SIM_IN_SCHEDULE -> {
-                    if (physicallyAtWork) {
-                        desiredContext = TargetContext.WORK
-                        reason = buildWorkReason(zone.name, distance, matchedWifi)
-                    } else if (inSchedule) {
-                        desiredContext = TargetContext.WORK
-                        reason = "Dentro del horario laboral → SIM de trabajo"
-                    } else {
-                        desiredContext = TargetContext.PERSONAL
-                        reason = buildPersonalReason(zone.name, distance, zone.geofenceEnabled && zone.hasCoordinates, zone.wifiTriggerEnabled)
-                    }
-                }
-            }
-        } else {
-            if (physicallyAtWork) {
-                desiredContext = TargetContext.WORK
-                reason = buildWorkReason(zone.name, distance, matchedWifi)
-            } else {
-                desiredContext = TargetContext.PERSONAL
-                reason = buildPersonalReason(zone.name, distance, zone.geofenceEnabled && zone.hasCoordinates, zone.wifiTriggerEnabled)
-            }
+        // 1. Check manual override first
+        if (config.isOverrideActive(nowMs)) {
+            val targetSub = config.manualOverrideSubId
+            return ZoneEvaluation(
+                matchedZoneId = null,
+                matchedZoneName = null,
+                targetSubId = targetSub,
+                currentDataSubId = currentDataSubId,
+                shouldSwitch = targetSub > 0 && currentDataSubId != targetSub,
+                reason = "Anulación manual activa",
+                nearestDistanceMeters = nearest?.distanceMeters,
+                nearestZoneName = nearest?.zoneName,
+                matchedWifiSsid = details.firstOrNull { it.matchedWifiSsid != null }?.matchedWifiSsid,
+                isManualOverride = true,
+                zoneDetails = details
+            )
         }
 
-        val targetSub = if (desiredContext == TargetContext.WORK) {
-            config.workSimSubId
-        } else {
-            config.personalSimSubId
+        // 2. Pick winning matched zone (list priority order; if multiple GPS-matched, closest wins if same priority)
+        val matchedZones = details.filter { it.isMatched && it.targetSimSubId > 0 }
+        val winner: ZoneMatchDetail? = matchedZones.firstOrNull()
+
+        if (winner != null) {
+            val winningRule = config.zones.first { it.id == winner.zoneId }
+            val reason = buildZoneMatchedReason(winningRule, winner)
+            val shouldSwitch = config.masterEnabled &&
+                winner.targetSimSubId > 0 &&
+                currentDataSubId != winner.targetSimSubId
+            return ZoneEvaluation(
+                matchedZoneId = winner.zoneId,
+                matchedZoneName = winner.zoneName,
+                targetSubId = winner.targetSimSubId,
+                currentDataSubId = currentDataSubId,
+                shouldSwitch = shouldSwitch,
+                reason = reason,
+                nearestDistanceMeters = winner.distanceMeters ?: nearest?.distanceMeters,
+                nearestZoneName = winner.zoneName,
+                matchedWifiSsid = winner.matchedWifiSsid,
+                isManualOverride = false,
+                zoneDetails = details
+            )
         }
+
+        // 3. Outside all configured zones -> fall back to default SIM (e.g. Personal eSIM)
+        val defaultSub = config.defaultSimSubId
         val shouldSwitch = config.masterEnabled &&
-            config.hasValidSimPair() &&
-            targetSub > 0 &&
-            currentDataSubId != targetSub
+            defaultSub > 0 &&
+            currentDataSubId != defaultSub
+        val reason = buildDefaultReason(config, nearest)
 
         return ZoneEvaluation(
-            desiredContext = desiredContext,
-            targetSubId = targetSub,
+            matchedZoneId = null,
+            matchedZoneName = null,
+            targetSubId = defaultSub,
             currentDataSubId = currentDataSubId,
             shouldSwitch = shouldSwitch,
             reason = reason,
-            distanceMeters = distance,
-            matchedWifiSsid = matchedWifi,
-            isInSchedule = inSchedule,
-            isManualOverride = false
+            nearestDistanceMeters = nearest?.distanceMeters,
+            nearestZoneName = nearest?.zoneName,
+            matchedWifiSsid = null,
+            isManualOverride = false,
+            zoneDetails = details
         )
     }
 
-    private fun buildWorkReason(zoneName: String, distance: Float?, matchedWifi: String?): String {
-        val label = zoneName.ifBlank { "Trabajo" }
+    private fun buildZoneMatchedReason(rule: ZoneRule, detail: ZoneMatchDetail): String {
+        val label = detail.zoneName
         return when {
-            distance != null && matchedWifi != null ->
-                "En $label (${distance.toInt()} m) y Wi-Fi \"$matchedWifi\""
-            matchedWifi != null ->
-                "Wi-Fi de trabajo \"$matchedWifi\" detectado"
-            distance != null ->
-                "Dentro de $label (${distance.toInt()} m)"
+            detail.distanceMeters != null && detail.distanceMeters <= rule.radiusMeters && detail.matchedWifiSsid != null ->
+                "En $label (${detail.distanceMeters.toInt()} m) y Wi-Fi \"${detail.matchedWifiSsid}\""
+            detail.matchedWifiSsid != null ->
+                "Wi-Fi de $label (\"${detail.matchedWifiSsid}\") detectado"
+            detail.distanceMeters != null && detail.distanceMeters <= rule.radiusMeters ->
+                "Dentro de $label (${detail.distanceMeters.toInt()} m)"
+            rule.schedule.enabled && rule.schedule.behavior == ScheduleBehavior.FORCE_WORK_SIM_IN_SCHEDULE && detail.isInSchedule ->
+                "Dentro del horario de $label"
             else ->
                 "Dentro de la geocerca $label"
         }
     }
 
-    private fun buildPersonalReason(
-        zoneName: String,
-        distance: Float?,
-        hasGeo: Boolean,
-        hasWifi: Boolean
-    ): String {
-        val label = zoneName.ifBlank { "Trabajo" }
+    private fun buildDefaultReason(config: SimShiftConfig, nearest: ZoneMatchDetail?): String {
+        val hasTriggers = config.hasAnyConfiguredTrigger()
         return when {
-            distance != null -> "Fuera de $label (${formatDistance(distance)})"
-            hasGeo -> "Fuera de la geocerca $label"
-            hasWifi -> "Sin Wi-Fi de trabajo en alcance"
-            else -> "Zona de trabajo aún sin configurar"
+            !hasTriggers -> "Sin zonas con ubicación o Wi-Fi configuradas"
+            nearest != null && nearest.distanceMeters != null ->
+                "Fuera de zonas (más cercana: ${nearest.zoneName} a ${formatDistance(nearest.distanceMeters)})"
+            else ->
+                "Fuera de todas las zonas configuradas → SIM por defecto"
         }
     }
 
@@ -248,18 +237,18 @@ object ZoneDecisionEngine {
 }
 
 /**
- * Stateful anti-bounce gate so transient GPS drift does not cause rapid SIM flips.
- * Immediate triggers (manual override, explicit hardware geofence DWELL/EXIT, Wi-Fi match)
- * can pass bypassDebounce = true.
+ * Stateful anti-bounce gate keyed on target subscriptionId so GPS jitter does not cause rapid SIM flips.
  */
 class TransitionDebouncer {
-    private var pendingContext: TargetContext? = null
+    private var pendingTargetSubId: Int = -1
+    private var pendingContextLabel: String? = null
     private var pendingSinceMs: Long = 0L
 
     data class DebounceResult(
         val readyToSwitch: Boolean,
         val remainingSeconds: Int,
-        val pendingContext: TargetContext?,
+        val pendingTargetSubId: Int,
+        val pendingContextLabel: String?,
         val pendingSinceMs: Long
     )
 
@@ -269,17 +258,17 @@ class TransitionDebouncer {
         nowMs: Long,
         bypassDebounce: Boolean = false
     ): DebounceResult {
-        if (!evaluation.shouldSwitch) {
+        if (!evaluation.shouldSwitch || evaluation.targetSubId <= 0) {
             reset()
-            return DebounceResult(false, 0, null, 0L)
+            return DebounceResult(false, 0, -1, null, 0L)
         }
 
         if (bypassDebounce || evaluation.isManualOverride) {
             reset()
-            return DebounceResult(true, 0, null, 0L)
+            return DebounceResult(true, 0, -1, null, 0L)
         }
 
-        val requiredSeconds = if (evaluation.desiredContext == TargetContext.WORK) {
+        val requiredSeconds = if (evaluation.isInsideAnyZone) {
             config.enterDebounceSeconds.coerceAtLeast(0)
         } else {
             config.exitDebounceSeconds.coerceAtLeast(0)
@@ -287,31 +276,34 @@ class TransitionDebouncer {
 
         if (requiredSeconds == 0) {
             reset()
-            return DebounceResult(true, 0, null, 0L)
+            return DebounceResult(true, 0, -1, null, 0L)
         }
 
-        if (pendingContext != evaluation.desiredContext) {
-            pendingContext = evaluation.desiredContext
+        if (pendingTargetSubId != evaluation.targetSubId) {
+            pendingTargetSubId = evaluation.targetSubId
+            pendingContextLabel = evaluation.contextLabel
             pendingSinceMs = nowMs
-            return DebounceResult(false, requiredSeconds, pendingContext, pendingSinceMs)
+            return DebounceResult(false, requiredSeconds, pendingTargetSubId, pendingContextLabel, pendingSinceMs)
         }
 
         val elapsedSec = ((nowMs - pendingSinceMs) / 1000L).toInt().coerceAtLeast(0)
         return if (elapsedSec >= requiredSeconds) {
             reset()
-            DebounceResult(true, 0, null, 0L)
+            DebounceResult(true, 0, -1, null, 0L)
         } else {
             DebounceResult(
                 readyToSwitch = false,
                 remainingSeconds = (requiredSeconds - elapsedSec).coerceAtLeast(1),
-                pendingContext = pendingContext,
+                pendingTargetSubId = pendingTargetSubId,
+                pendingContextLabel = pendingContextLabel,
                 pendingSinceMs = pendingSinceMs
             )
         }
     }
 
     fun reset() {
-        pendingContext = null
+        pendingTargetSubId = -1
+        pendingContextLabel = null
         pendingSinceMs = 0L
     }
 }

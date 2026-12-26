@@ -7,16 +7,10 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.simshift.autosim.SimShiftApp
 import com.simshift.autosim.domain.ManualOverrideMode
-import com.simshift.autosim.domain.TargetContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-/**
- * Samsung Quick Settings Tile for instant 1-tap Data SIM switching.
- * Displays the active data SIM name & type (SIM física / eSIM) and toggles between
- * Work SIM and Personal eSIM, setting a 2-hour manual override so Geofence doesn't revert it.
- */
 class SimShiftTileService : TileService() {
 
     override fun onStartListening() {
@@ -27,36 +21,17 @@ class SimShiftTileService : TileService() {
     override fun onClick() {
         super.onClick()
         val app = SimShiftApp.instance
-        val config = app.repository.config.value
         val sims = app.simInspector.getActiveSims()
+        if (sims.size < 2) return
         val currentSubId = app.simInspector.getDefaultDataSubId()
+        val currentIdx = sims.indexOfFirst { it.subscriptionId == currentSubId }
+        val next = sims[(currentIdx + 1).mod(sims.size)]
 
-        val targetSubId: Int
-        val targetContext: TargetContext
-        val overrideMode: ManualOverrideMode
-
-        if (config.hasValidSimPair()) {
-            if (currentSubId == config.workSimSubId) {
-                targetSubId = config.personalSimSubId
-                targetContext = TargetContext.PERSONAL
-                overrideMode = ManualOverrideMode.FORCE_PERSONAL
-            } else {
-                targetSubId = config.workSimSubId
-                targetContext = TargetContext.WORK
-                overrideMode = ManualOverrideMode.FORCE_WORK
-            }
-        } else {
-            val next = sims.firstOrNull { it.subscriptionId != currentSubId } ?: return
-            targetSubId = next.subscriptionId
-            targetContext = if (next.isEmbedded) TargetContext.PERSONAL else TargetContext.WORK
-            overrideMode = if (next.isEmbedded) ManualOverrideMode.FORCE_PERSONAL else ManualOverrideMode.FORCE_WORK
-        }
-
-        // Apply a 2-hour manual override so automatic geofence respects the user's manual tap
         val twoHoursLater = System.currentTimeMillis() + 2 * 60 * 60 * 1000L
         app.repository.updateConfig {
             it.copy(
-                manualOverrideMode = overrideMode,
+                manualOverrideMode = ManualOverrideMode.FORCE_SIM,
+                manualOverrideSubId = next.subscriptionId,
                 manualOverrideUntilMs = twoHoursLater
             )
         }
@@ -71,8 +46,8 @@ class SimShiftTileService : TileService() {
 
         CoroutineScope(Dispatchers.IO).launch {
             app.switchCoordinator.requestSwitch(
-                targetSubId = targetSubId,
-                targetContext = targetContext,
+                targetSubId = next.subscriptionId,
+                contextLabel = "Manual (${next.compactLabel})",
                 triggerSource = "Acceso rápido (Quick Tile)"
             )
             refreshTileVisuals()

@@ -6,8 +6,8 @@ Aplicación nativa de Android (**Kotlin + Jetpack Compose / Material 3**) diseñ
 
 ## Descargar última versión (APK)
 
-- **Descarga directa (`v1.0.1`):** **[Descargar `SimShift-v1.0.1-release.apk`](https://github.com/betitogc2/simshift/raw/main/releases/SimShift-v1.0.1-release.apk)**
-- **Notas de la versión:** [GitHub Releases (`v1.0.1`)](https://github.com/betitogc2/simshift/releases/latest)
+- **Descarga directa (`v1.1.0`):** **[Descargar `SimShift-v1.1.0-release.apk`](https://github.com/betitogc2/simshift/raw/main/releases/SimShift-v1.1.0-release.apk)**
+- **Notas de la versión:** [GitHub Releases (`v1.1.0`)](https://github.com/betitogc2/simshift/releases/latest)
 
 ## ¿Por qué existe SimShift?
 
@@ -20,19 +20,19 @@ En Android, cambiar la SIM predeterminada de datos móviles (`ISub.setDefaultDat
 
 ## Características principales
 
-- **Detección automática Dual-SIM / eSIM (`SimInspector`):** identifica `SubscriptionInfo.isEmbedded`, ranura y operadora para asignar por defecto tu **SIM física** al Trabajo y tu **eSIM** como Personal.
-- **Geocerca GPS de bajo consumo:** fija tu oficina con un toque (*Usar mi ubicación actual*) o pegando coordenadas / enlaces de Google Maps, con radio ajustable (`80 m` – `1500 m`) y **filtro anti-rebote** configurable para evitar cambios por deriva de GPS en interiores.
-- **Detección de Wi-Fi del trabajo (conectado o solo en alcance):** incluso si **no te conectas** al Wi-Fi de la oficina porque navegas con los datos de tu SIM física, SimShift puede detectar la presencia del SSID laboral cercano para reforzar la precisión.
-- **Horarios laborales opcionales:** restringe la detección laboral a tus días y horas de trabajo (incluyendo turnos nocturnos) o combina zona + horario.
-- **Acceso rápido (Quick Settings Tile) y control manual:** agrega el botón **Datos SIM** en el panel rápido de tu Samsung para alternar líneas con un toque (pausa el modo automático 2 horas para que la geocerca no revierta tu decisión).
-- **Historial y diagnóstico en vivo:** registra cada cambio con hora, línea origen → destino, motivo, motor usado y métricas de telefonía/GPS.
+- **Múltiples lugares con reglas independientes (`ZoneRule`):** agrega todos los lugares que necesites (*Trabajo*, *Oficina 2*, *Planta*, *Casa*, etc.) y define para cada área su **SIM de datos destino**, su **geocerca GPS y radio**, sus **redes Wi-Fi** (conectado o solo en alcance), su **horario y días** y su **prioridad**.
+- **SIM por defecto fuera de zonas:** cuando sales de todos tus lugares configurados, SimShift cambia automáticamente a tu línea por defecto (p. ej. tu **eSIM personal**).
+- **Detección automática Dual-SIM / eSIM (`SimInspector`):** identifica `SubscriptionInfo.isEmbedded`, ranura y operadora para configurar rápidamente SIM física y eSIM.
+- **Filtro anti-rebote configurable:** evita cambios falsos por deriva de GPS en interiores al entrar o salir de un edificio.
+- **Acceso rápido (Quick Settings Tile) y control manual:** agrega el botón **Datos SIM** en el panel rápido de tu Samsung para alternar líneas con un toque (pausa el modo automático 2 horas).
+- **Historial y diagnóstico en vivo por área:** muestra la distancia y estado en tiempo real de cada lugar configurado, más el historial detallado de cambios.
 - **100% local y privada:** sin cuentas, sin anuncios, sin permiso de Internet ni envío de ubicación a terceros.
 
 ## Configuración rápida en Samsung Galaxy (One UI 6 / 7 / 8+)
 
-1. Instala `SimShift-v1.0.1-release.apk` y concede los permisos de **Teléfono**, **Ubicación (Permitir todo el tiempo)**, **Notificaciones** y **Batería sin restricciones**.
+1. Instala `SimShift-v1.1.0-release.apk` y concede los permisos de **Teléfono**, **Ubicación (Permitir todo el tiempo)**, **Notificaciones** y **Batería sin restricciones**.
 2. Instala **Shizuku** desde Play Store, inícialo mediante **Depuración inalámbrica** y toca **Autorizar** en SimShift (la app incluye una guía paso a paso).
-3. En la pestaña **Zona y Reglas**, estando en tu oficina toca **Usar mi ubicación actual como Trabajo** (o pega las coordenadas desde Google Maps).
+3. En la pestaña **Zonas y Reglas**, configura tu primer lugar y usa **Agregar otro lugar** para añadir más áreas con reglas independientes.
 
 ## Requisitos técnicos
 

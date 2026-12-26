@@ -1,5 +1,7 @@
 package com.simshift.autosim.domain
 
+import java.util.UUID
+
 data class SimSlotInfo(
     val subscriptionId: Int,
     val slotIndex: Int,
@@ -38,39 +40,18 @@ enum class SwitchEnginePreference(val label: String, val description: String) {
 
 enum class ScheduleBehavior(val label: String, val description: String) {
     RESTRICT_WORK_DETECTION(
-        label = "Solo cambiar dentro del horario",
-        description = "Fuera del horario laboral mantiene siempre tu eSIM personal, incluso si sigues cerca del trabajo."
+        label = "Solo activar dentro del horario",
+        description = "Fuera del horario configurado esta zona se ignora y aplica la SIM por defecto."
     ),
     FORCE_WORK_SIM_IN_SCHEDULE(
-        label = "Zona O horario laboral",
-        description = "Usa la SIM física si estás en la zona de trabajo o dentro de tu horario laboral."
+        label = "Ubicación O horario",
+        description = "Aplica la SIM de esta regla si estás en la zona o dentro de su horario."
     )
 }
 
 enum class ManualOverrideMode(val label: String) {
     NONE("Automático"),
-    FORCE_WORK("Forzar SIM trabajo"),
-    FORCE_PERSONAL("Forzar eSIM personal")
-}
-
-enum class TargetContext(val label: String) {
-    WORK("En el trabajo"),
-    PERSONAL("Fuera del trabajo")
-}
-
-data class WorkZoneConfig(
-    val name: String = "Trabajo",
-    val addressLabel: String = "",
-    val latitude: Double? = null,
-    val longitude: Double? = null,
-    val radiusMeters: Float = 200f,
-    val geofenceEnabled: Boolean = true,
-    val workWifiSsids: List<String> = emptyList(),
-    val wifiTriggerEnabled: Boolean = false,
-    val wifiMatchNearby: Boolean = true
-) {
-    val hasCoordinates: Boolean
-        get() = latitude != null && longitude != null
+    FORCE_SIM("Manual")
 }
 
 data class ScheduleConfig(
@@ -83,27 +64,60 @@ data class ScheduleConfig(
     val behavior: ScheduleBehavior = ScheduleBehavior.RESTRICT_WORK_DETECTION
 )
 
+/**
+ * Independent geographic/Wi-Fi/schedule area with its own target mobile-data SIM.
+ */
+data class ZoneRule(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String = "Trabajo",
+    val enabled: Boolean = true,
+    /** Target subscriptionId when inside this area. -1 means auto-resolve to physical SIM. */
+    val targetSimSubId: Int = -1,
+    val addressLabel: String = "",
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val radiusMeters: Float = 200f,
+    val geofenceEnabled: Boolean = true,
+    val wifiSsids: List<String> = emptyList(),
+    val wifiTriggerEnabled: Boolean = false,
+    val wifiMatchNearby: Boolean = true,
+    val schedule: ScheduleConfig = ScheduleConfig()
+) {
+    val hasCoordinates: Boolean
+        get() = latitude != null && longitude != null
+
+    val hasAnyTrigger: Boolean
+        get() = (geofenceEnabled && hasCoordinates) ||
+            (wifiTriggerEnabled && wifiSsids.isNotEmpty()) ||
+            (schedule.enabled && schedule.behavior == ScheduleBehavior.FORCE_WORK_SIM_IN_SCHEDULE)
+}
+
 data class SimShiftConfig(
     val masterEnabled: Boolean = true,
-    val workSimSubId: Int = -1,
-    val personalSimSubId: Int = -1,
-    val workZone: WorkZoneConfig = WorkZoneConfig(),
-    val schedule: ScheduleConfig = ScheduleConfig(),
+    /** Default mobile-data SIM used outside all configured zones (typically Personal eSIM). */
+    val defaultSimSubId: Int = -1,
+    /** Ordered list of custom areas/zones with independent rules (higher index = lower priority on overlap). */
+    val zones: List<ZoneRule> = listOf(ZoneRule(id = DEFAULT_WORK_ZONE_ID, name = "Trabajo")),
     val enginePreference: SwitchEnginePreference = SwitchEnginePreference.HYBRID_AUTO,
     val enterDebounceSeconds: Int = 15,
     val exitDebounceSeconds: Int = 90,
     val manualOverrideMode: ManualOverrideMode = ManualOverrideMode.NONE,
+    val manualOverrideSubId: Int = -1,
     val manualOverrideUntilMs: Long = 0L,
     val notifyOnSwitch: Boolean = true,
     val notifyIfShizukuStopped: Boolean = true,
     val periodicCheckMinutes: Int = 5
 ) {
-    fun hasValidSimPair(): Boolean =
-        workSimSubId > 0 && personalSimSubId > 0 && workSimSubId != personalSimSubId
-
     fun isOverrideActive(nowMs: Long): Boolean {
-        if (manualOverrideMode == ManualOverrideMode.NONE) return false
+        if (manualOverrideMode == ManualOverrideMode.NONE || manualOverrideSubId <= 0) return false
         return manualOverrideUntilMs == 0L || nowMs < manualOverrideUntilMs
+    }
+
+    fun hasAnyConfiguredTrigger(): Boolean =
+        zones.any { it.enabled && it.hasAnyTrigger }
+
+    companion object {
+        const val DEFAULT_WORK_ZONE_ID = "zone_work_default"
     }
 }
 
@@ -120,17 +134,39 @@ data class WifiSnapshot(
     val timestampMs: Long = 0L
 )
 
+data class ZoneMatchDetail(
+    val zoneId: String,
+    val zoneName: String,
+    val distanceMeters: Float?,
+    val matchedWifiSsid: String?,
+    val isInSchedule: Boolean,
+    val isMatched: Boolean,
+    val targetSimSubId: Int
+)
+
 data class ZoneEvaluation(
-    val desiredContext: TargetContext,
+    val matchedZoneId: String?,
+    val matchedZoneName: String?,
     val targetSubId: Int,
     val currentDataSubId: Int,
     val shouldSwitch: Boolean,
     val reason: String,
-    val distanceMeters: Float?,
+    val nearestDistanceMeters: Float?,
+    val nearestZoneName: String?,
     val matchedWifiSsid: String?,
-    val isInSchedule: Boolean,
-    val isManualOverride: Boolean
-)
+    val isManualOverride: Boolean,
+    val zoneDetails: List<ZoneMatchDetail> = emptyList()
+) {
+    val contextLabel: String
+        get() = when {
+            isManualOverride -> "Manual"
+            !matchedZoneName.isNullOrBlank() -> "En: $matchedZoneName"
+            else -> "Fuera de zonas"
+        }
+
+    val isInsideAnyZone: Boolean
+        get() = matchedZoneId != null
+}
 
 data class SwitchLogEntry(
     val id: Long,
@@ -138,7 +174,7 @@ data class SwitchLogEntry(
     val fromSimLabel: String,
     val toSimLabel: String,
     val toSubId: Int,
-    val targetContext: TargetContext,
+    val contextLabel: String,
     val triggerSource: String,
     val engineUsed: String,
     val success: Boolean,
@@ -155,7 +191,6 @@ enum class ShizukuStatus(val label: String) {
 data class EngineHealthState(
     val shizukuStatus: ShizukuStatus = ShizukuStatus.NOT_INSTALLED,
     val shizukuUid: Int = -1,
-    val accessibilityEnabled: Boolean = false,
     val hasPhonePermission: Boolean = false,
     val hasFineLocation: Boolean = false,
     val hasBackgroundLocation: Boolean = false,
@@ -170,8 +205,8 @@ data class LiveRuntimeState(
     val lastLocation: LocationSnapshot? = null,
     val lastWifi: WifiSnapshot = WifiSnapshot(),
     val lastEvaluation: ZoneEvaluation? = null,
-    val pendingTransitionContext: TargetContext? = null,
+    val pendingTargetSubId: Int = -1,
+    val pendingContextLabel: String? = null,
     val pendingTransitionSinceMs: Long = 0L,
-    val pendingAccessibilityTargetLabel: String? = null,
     val health: EngineHealthState = EngineHealthState()
 )
