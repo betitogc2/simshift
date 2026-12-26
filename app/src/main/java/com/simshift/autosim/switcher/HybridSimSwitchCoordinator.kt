@@ -15,8 +15,7 @@ import kotlinx.coroutines.withContext
 /**
  * Coordinates SIM data switching across:
  * 1. Shizuku (silent background, screen-off capable)
- * 2. Accessibility Service fallback (Samsung One UI SIM Manager; queues if screen locked)
- * 3. Actionable Notification fallback (1-tap open SIM Manager or retry)
+ * 2. Actionable Notification fallback (1-tap open Samsung SIM Manager or retry)
  */
 class HybridSimSwitchCoordinator(
     private val context: Context,
@@ -27,7 +26,6 @@ class HybridSimSwitchCoordinator(
 
     data class SwitchOutcome(
         val success: Boolean,
-        val pendingUnlock: Boolean = false,
         val engineUsed: String,
         val detail: String
     )
@@ -57,85 +55,37 @@ class HybridSimSwitchCoordinator(
         }
 
         val config = repository.config.value
-        val pref = config.enginePreference
 
-        // 1. Try Shizuku if enabled by preference
-        val tryShizuku = pref == SwitchEnginePreference.HYBRID_AUTO ||
-            pref == SwitchEnginePreference.SHIZUKU_ONLY
-
-        var shizukuFailureNote: String? = null
-        if (tryShizuku) {
-            val shizukuStatus = ShizukuSimSwitcher.getStatus(context)
-            if (shizukuStatus == ShizukuStatus.READY) {
-                val res = ShizukuSimSwitcher.switchDefaultDataSim(context, targetSubId)
-                if (res.success) {
-                    recordAndNotify(
-                        fromLabel = fromLabel,
-                        toSim = toSim,
-                        targetContext = targetContext,
-                        triggerSource = triggerSource,
-                        engineUsed = "Shizuku",
-                        success = true,
-                        detail = res.detail
-                    )
-                    return@withContext SwitchOutcome(true, false, "Shizuku", res.detail)
-                } else {
-                    shizukuFailureNote = res.detail
-                }
-            } else {
-                shizukuFailureNote = "Shizuku: ${shizukuStatus.label}"
-                if (config.notifyIfShizukuStopped && shizukuStatus == ShizukuStatus.NOT_RUNNING) {
-                    SimShiftNotifications.showShizukuStoppedAlert(context)
-                }
-            }
-        }
-
-        // 2. Fallback to Accessibility Service if enabled & allowed
-        val tryAccessibility = pref == SwitchEnginePreference.HYBRID_AUTO ||
-            pref == SwitchEnginePreference.ACCESSIBILITY_ONLY
-        if (tryAccessibility) {
-            val service = SimShiftAccessibilityService.instance
-            if (service != null) {
-                val task = SimShiftAccessibilityService.PendingSwitch(
-                    targetSim = toSim,
+        // 1. Primary engine: Shizuku silent background Binder IPC
+        val shizukuStatus = ShizukuSimSwitcher.getStatus(context)
+        val failureReason: String
+        if (shizukuStatus == ShizukuStatus.READY) {
+            val res = ShizukuSimSwitcher.switchDefaultDataSim(context, targetSubId)
+            if (res.success) {
+                recordAndNotify(
+                    fromLabel = fromLabel,
+                    toSim = toSim,
                     targetContext = targetContext,
                     triggerSource = triggerSource,
-                    fromSimLabel = fromLabel
+                    engineUsed = "Shizuku",
+                    success = true,
+                    detail = res.detail
                 )
-                val startedImmediately = service.enqueueOrRun(task)
-                if (startedImmediately) {
-                    return@withContext SwitchOutcome(
-                        success = true,
-                        pendingUnlock = false,
-                        engineUsed = "Accesibilidad (en progreso)",
-                        detail = "Ejecutando cambio en Administrador de SIM de Samsung."
-                    )
-                } else {
-                    SimShiftNotifications.showPendingUnlockNotification(context, toSim, targetContext)
-                    val detail = "Pantalla bloqueada: cambio a ${toSim.shortTitle} en cola al desbloquear."
-                    recordLogOnly(
-                        fromLabel = fromLabel,
-                        toSim = toSim,
-                        targetContext = targetContext,
-                        triggerSource = triggerSource,
-                        engineUsed = "Accesibilidad (en cola)",
-                        success = true,
-                        detail = detail
-                    )
-                    return@withContext SwitchOutcome(
-                        success = false,
-                        pendingUnlock = true,
-                        engineUsed = "Accesibilidad (en cola)",
-                        detail = detail
-                    )
-                }
+                return@withContext SwitchOutcome(true, "Shizuku", res.detail)
+            } else {
+                failureReason = res.detail
+            }
+        } else {
+            failureReason = "Shizuku: ${shizukuStatus.label}"
+            if (config.notifyIfShizukuStopped && shizukuStatus == ShizukuStatus.NOT_RUNNING) {
+                SimShiftNotifications.showShizukuStoppedAlert(context)
             }
         }
 
-        // 3. Final fallback: Actionable Notification with 1-tap SIM Manager shortcut
-        val reason = shizukuFailureNote
-            ?: "Activa Shizuku o el respaldo de Accesibilidad para cambiar automáticamente."
-        SimShiftNotifications.showManualActionNotification(context, toSim, targetContext, reason)
+        // 2. Fallback: Actionable Notification with 1-tap Samsung SIM Manager shortcut
+        if (config.enginePreference == SwitchEnginePreference.HYBRID_AUTO) {
+            SimShiftNotifications.showManualActionNotification(context, toSim, targetContext, failureReason)
+        }
         recordLogOnly(
             fromLabel = fromLabel,
             toSim = toSim,
@@ -143,30 +93,13 @@ class HybridSimSwitchCoordinator(
             triggerSource = triggerSource,
             engineUsed = "Notificación rápida",
             success = false,
-            detail = "$reason Se envió notificación con acceso directo al Administrador de SIM."
+            detail = "$failureReason • Se envió aviso con acceso directo al Administrador de SIM."
         )
         onStateChanged()
         SwitchOutcome(
             success = false,
-            pendingUnlock = false,
             engineUsed = "Notificación rápida",
-            detail = reason
-        )
-    }
-
-    fun onAccessibilityCompleted(
-        task: SimShiftAccessibilityService.PendingSwitch,
-        success: Boolean,
-        detail: String
-    ) {
-        recordAndNotify(
-            fromLabel = task.fromSimLabel,
-            toSim = task.targetSim,
-            targetContext = task.targetContext,
-            triggerSource = task.triggerSource,
-            engineUsed = "Accesibilidad",
-            success = success,
-            detail = detail
+            detail = failureReason
         )
     }
 

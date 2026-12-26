@@ -19,7 +19,6 @@ import com.simshift.autosim.location.WifiInspector
 import com.simshift.autosim.switcher.HybridSimSwitchCoordinator
 import com.simshift.autosim.switcher.ShizukuSimSwitcher
 import com.simshift.autosim.switcher.SimInspector
-import com.simshift.autosim.switcher.SimShiftAccessibilityService
 import com.simshift.autosim.tile.SimShiftTileService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -131,7 +130,7 @@ class SimShiftApp : Application() {
         return EngineHealthState(
             shizukuStatus = ShizukuSimSwitcher.getStatus(this),
             shizukuUid = ShizukuSimSwitcher.getUidOrMinusOne(),
-            accessibilityEnabled = SimShiftAccessibilityService.isServiceEnabled(this),
+            accessibilityEnabled = false,
             hasPhonePermission = simInspector.hasPhoneStatePermission(),
             hasFineLocation = geofenceManager.hasFineLocation(),
             hasBackgroundLocation = geofenceManager.hasBackgroundLocation(),

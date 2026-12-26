@@ -38,7 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-const val SIMSHIFT_VERSION_LABEL = "v1.0.0"
+const val SIMSHIFT_VERSION_LABEL = "v1.0.1"
 const val SIMSHIFT_RELEASE_DATE = "26 dic 2026"
 
 private data class ChangelogRelease(
@@ -52,11 +52,15 @@ private val SimShiftChangelog = listOf(
         version = SIMSHIFT_VERSION_LABEL,
         date = SIMSHIFT_RELEASE_DATE,
         highlights = listOf(
-            "Cambio automático de datos móviles entre SIM física (Trabajo) y eSIM (Personal) mediante geocerca GPS, detección de Wi-Fi cercano/conectado y horarios opcionales.",
-            "Motor híbrido sin root: Shizuku silencioso en segundo plano (funciona incluso con la pantalla apagada/bloqueada) + respaldo automático vía Accesibilidad en One UI y notificación rápida.",
-            "Filtro anti-rebote configurable para evitar cambios falsos por deriva de GPS al entrar o salir del trabajo.",
-            "Acceso rápido (Quick Settings Tile) en el panel de Samsung para alternar datos con un toque y pausa temporal.",
-            "Diseño homologado con SimWall y Shakely, 100% local y privado sin internet ni telemetría."
+            "Compatibilidad total con Google Play Protect (Protección avanzada contra fraudes en México y Latinoamérica): se eliminó el permiso BIND_ACCESSIBILITY_SERVICE del manifiesto para instalar el APK directamente sin bloqueos.",
+            "Cambio silencioso con pantalla apagada mediante Shizuku + notificación prioritaria en 1 toque al Administrador de SIM de Samsung y Quick Settings Tile como respaldo."
+        )
+    ),
+    ChangelogRelease(
+        version = "v1.0.0",
+        date = "26 dic 2026",
+        highlights = listOf(
+            "Lanzamiento inicial de SimShift: geocerca GPS, detección de Wi-Fi cercano/conectado, horarios opcionales, filtro anti-rebote, Quick Tile y diseño homologado con SimWall y Shakely."
         )
     )
 )

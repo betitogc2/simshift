@@ -1,6 +1,4 @@
 <resources>
     <string name="app_name">SimShift</string>
     <string name="tile_label">Datos SIM</string>
-    <string name="accessibility_service_label">SimShift — Respaldo automático de SIM</string>
-    <string name="accessibility_service_description">Respaldo automático para cambiar la SIM de datos móviles en el Administrador de SIM de Samsung cuando Shizuku no está activo. No lee contraseñas ni contenido privado; solo interactúa con la pantalla de ajustes de SIM cuando ocurre un cambio de zona.</string>
 </resources>

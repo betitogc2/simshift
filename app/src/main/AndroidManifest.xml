@@ -59,20 +59,6 @@
             android:exported="false"
             android:foregroundServiceType="location" />
 
-        <!-- Fallback Accessibility engine for Samsung One UI SIM Manager -->
-        <service
-            android:name=".switcher.SimShiftAccessibilityService"
-            android:exported="false"
-            android:label="@string/accessibility_service_label"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/simshift_accessibility_service" />
-        </service>
-
         <!-- Quick Settings Tile for instant 1-tap Data SIM switching -->
         <service
             android:name=".tile.SimShiftTileService"

@@ -517,7 +517,7 @@ private fun DashboardTab(
             val h = runtime.health
             SectionCard(
                 title = "Motores y permisos",
-                subtitle = "Shizuku hace el cambio silencioso con pantalla apagada; Accesibilidad actúa de respaldo.",
+                subtitle = "Shizuku realiza el cambio silencioso con pantalla apagada; si se detiene al reiniciar, recibes notificación en 1 toque.",
                 icon = Icons.Rounded.Security
             ) {
                 // Shizuku status row
@@ -540,22 +540,6 @@ private fun DashboardTab(
                             onOpenShizukuGuide()
                         }
                     }
-                )
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                // Accessibility backup row
-                StatusActionRow(
-                    icon = Icons.Rounded.AccessibilityNew,
-                    title = "Accesibilidad (Respaldo One UI)",
-                    subtitle = if (h.accessibilityEnabled) {
-                        "Activo como respaldo al desbloquear"
-                    } else {
-                        "Opcional: actúa si Shizuku se detiene al reiniciar"
-                    },
-                    isOk = h.accessibilityEnabled,
-                    actionLabel = if (h.accessibilityEnabled) "Activo" else "Activar",
-                    onAction = onOpenAccessibilitySettings
                 )
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

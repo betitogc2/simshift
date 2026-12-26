@@ -78,10 +78,6 @@ fun HistoryDiagnosticsTab(
                         if (runtime.health.shizukuUid >= 0) " (UID ${runtime.health.shizukuUid})" else ""
                 )
                 DiagnosticRow(
-                    "Respaldo Accesibilidad",
-                    if (runtime.health.accessibilityEnabled) "Activo" else "Desactivado"
-                )
-                DiagnosticRow(
                     "Servicio de monitoreo",
                     if (runtime.health.monitorServiceRunning) "En ejecución" else "Detenido"
                 )

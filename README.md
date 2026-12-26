@@ -6,18 +6,17 @@ Aplicación nativa de Android (**Kotlin + Jetpack Compose / Material 3**) diseñ
 
 ## Descargar última versión (APK)
 
-- **Descarga directa (`v1.0.0`):** **[Descargar `SimShift-v1.0.0-release.apk`](https://github.com/betitogc2/simshift/raw/main/releases/SimShift-v1.0.0-release.apk)**
-- **Notas de la versión:** [GitHub Releases (`v1.0.0`)](https://github.com/betitogc2/simshift/releases/latest)
+- **Descarga directa (`v1.0.1`):** **[Descargar `SimShift-v1.0.1-release.apk`](https://github.com/betitogc2/simshift/raw/main/releases/SimShift-v1.0.1-release.apk)**
+- **Notas de la versión:** [GitHub Releases (`v1.0.1`)](https://github.com/betitogc2/simshift/releases/latest)
 
 ## ¿Por qué existe SimShift?
 
 En Android, cambiar la SIM predeterminada de datos móviles (`ISub.setDefaultDataSubId`) requiere el permiso privilegiado del sistema `MODIFY_PHONE_STATE`, por lo que ni las apps normales ni **Modos y Rutinas de Samsung** permiten automatizar este cambio.
 
-**SimShift** resuelve esto sin necesidad de **root** mediante un **motor híbrido**:
+**SimShift** resuelve esto sin necesidad de **root** y **sin pedir permisos restringidos por Google Play Protect** (sin Accesibilidad ni SMS):
 
-1. **Motor principal — Shizuku (100% silencioso, funciona con pantalla apagada y bloqueada):** utiliza el servicio local de Shizuku (iniciado vía *Depuración inalámbrica* en menos de 1 minuto, sin PC ni root) para invocar directamente `ISub.setDefaultDataSubId` e `ITelephony.setDataEnabledForReason`, exactamente igual que Ajustes del sistema.
-2. **Motor de respaldo — Servicio de Accesibilidad One UI:** si Shizuku se detiene al reiniciar el teléfono (o si prefieres no instalar Shizuku), SimShift abre el *Administrador de SIM* de Samsung y aplica el cambio en cuanto desbloqueas la pantalla.
-3. **Respaldo inmediato — Notificación con acción directa:** si ningún motor automático está disponible en ese instante, envía una notificación prioritaria con acceso en 1 toque al Administrador de SIM y botón de reintento.
+1. **Motor automático — Shizuku (100% silencioso, funciona con pantalla apagada y bloqueada):** utiliza el servicio local de Shizuku (iniciado vía *Depuración inalámbrica* en menos de 1 minuto, sin PC ni root) para invocar directamente `ISub.setDefaultDataSubId` e `ITelephony.setDataEnabledForReason`, exactamente igual que Ajustes del sistema.
+2. **Respaldo instantáneo — Notificación en 1 toque + Quick Tile:** si Shizuku se detiene tras reiniciar el teléfono, SimShift te avisa y abre en 1 toque el *Administrador de SIM* de Samsung (además del botón **Datos SIM** en el panel rápido).
 
 ## Características principales
 
@@ -31,10 +30,9 @@ En Android, cambiar la SIM predeterminada de datos móviles (`ISub.setDefaultDat
 
 ## Configuración rápida en Samsung Galaxy (One UI 6 / 7 / 8+)
 
-1. Instala `SimShift-v1.0.0-release.apk` y concede los permisos de **Teléfono**, **Ubicación (Permitir todo el tiempo)**, **Notificaciones** y **Batería sin restricciones**.
-2. *(Recomendado para cambio silencioso con pantalla apagada)* Instala **Shizuku** desde Play Store, inícialo mediante **Depuración inalámbrica** y toca **Autorizar** en SimShift (la app incluye una guía paso a paso).
-3. *(Opcional)* Activa **SimShift — Respaldo automático de SIM** en *Ajustes → Accesibilidad → Aplicaciones instaladas* como respaldo automático en caso de reinicio.
-4. En la pestaña **Zona y Reglas**, estando en tu oficina toca **Usar mi ubicación actual como Trabajo** (o pega las coordenadas desde Google Maps).
+1. Instala `SimShift-v1.0.1-release.apk` y concede los permisos de **Teléfono**, **Ubicación (Permitir todo el tiempo)**, **Notificaciones** y **Batería sin restricciones**.
+2. Instala **Shizuku** desde Play Store, inícialo mediante **Depuración inalámbrica** y toca **Autorizar** en SimShift (la app incluye una guía paso a paso).
+3. En la pestaña **Zona y Reglas**, estando en tu oficina toca **Usar mi ubicación actual como Trabajo** (o pega las coordenadas desde Google Maps).
 
 ## Requisitos técnicos
 

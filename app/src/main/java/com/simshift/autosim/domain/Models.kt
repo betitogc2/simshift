@@ -27,16 +27,12 @@ data class SimSlotInfo(
 
 enum class SwitchEnginePreference(val label: String, val description: String) {
     HYBRID_AUTO(
-        label = "Híbrido (Recomendado)",
-        description = "Shizuku silencioso incluso con pantalla apagada; si se detiene al reiniciar, usa Accesibilidad y notificación rápida."
+        label = "Shizuku + Notificación rápida (Recomendado)",
+        description = "Cambio silencioso con pantalla apagada mediante Shizuku; si se detiene al reiniciar, envía notificación en 1 toque al Administrador de SIM."
     ),
     SHIZUKU_ONLY(
-        label = "Solo Shizuku",
-        description = "Cambio directo y silencioso en segundo plano. Si Shizuku no está activo, envía notificación de aviso."
-    ),
-    ACCESSIBILITY_ONLY(
-        label = "Solo Accesibilidad",
-        description = "Sin Shizuku: abre el Administrador de SIM de Samsung y cambia al desbloquear la pantalla."
+        label = "Solo Shizuku (silencioso)",
+        description = "Solo cambia automáticamente cuando Shizuku está activo y avisa si Shizuku se detiene al reiniciar."
     )
 }
 
