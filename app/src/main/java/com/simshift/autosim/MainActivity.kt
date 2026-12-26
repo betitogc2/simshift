@@ -1,0 +1,184 @@
+package com.simshift.autosim
+
+import android.Manifest
+import android.os.Build
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.lifecycleScope
+import com.simshift.autosim.switcher.ShizukuSimSwitcher
+import com.simshift.autosim.switcher.SimSettingsOpener
+import com.simshift.autosim.ui.SimShiftScreen
+import com.simshift.autosim.ui.theme.SimShiftTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class MainActivity : ComponentActivity() {
+
+    private var isCapturingLocation by mutableStateOf(false)
+
+    private val corePermissionsLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        val app = SimShiftApp.instance
+        app.refreshHealthAndSims()
+        app.syncAutomationServices()
+    }
+
+    private val backgroundLocationLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        val app = SimShiftApp.instance
+        app.refreshHealthAndSims()
+        app.syncAutomationServices()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+
+        val app = SimShiftApp.instance
+
+        setContent {
+            SimShiftTheme {
+                SimShiftScreen(
+                    configFlow = app.repository.config,
+                    runtimeFlow = app.runtimeState.state,
+                    historyFlow = app.repository.history,
+                    isCapturingLocation = isCapturingLocation,
+                    onUpdateConfig = { transform ->
+                        app.repository.updateConfig(transform)
+                        app.syncAutomationServices()
+                        app.refreshHealthAndSims()
+                    },
+                    onManualSwitch = { ctx, hrs ->
+                        app.manualSwitchTo(ctx, hrs) { outcome ->
+                            runOnUiThread {
+                                Toast.makeText(
+                                    this,
+                                    "${outcome.engineUsed}: ${outcome.detail}",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
+                    },
+                    onResumeAutomatic = { app.clearManualOverrideAndReevaluate() },
+                    onCaptureCurrentLocation = { captureWorkLocation() },
+                    onEvaluateNow = {
+                        lifecycleScope.launch {
+                            app.evaluateAndSwitchIfNeeded(
+                                triggerSource = "Evaluación manual",
+                                fetchFreshGps = true,
+                                bypassDebounce = true
+                            )
+                        }
+                    },
+                    onScanWifi = {
+                        lifecycleScope.launch(Dispatchers.IO) {
+                            app.wifiInspector.requestScan()
+                            kotlinx.coroutines.delay(1500L)
+                            app.refreshHealthAndSims()
+                        }
+                    },
+                    onRequestCorePermissions = { requestCorePermissions() },
+                    onRequestBackgroundLocation = { requestBackgroundLocation() },
+                    onRequestShizukuPermission = {
+                        val requested = ShizukuSimSwitcher.requestPermission()
+                        if (!requested) {
+                            Toast.makeText(
+                                this,
+                                "Inicia Shizuku primero vía Depuración inalámbrica.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    },
+                    onOpenShizuku = { SimSettingsOpener.openShizukuOrStore(this) },
+                    onOpenDevSettings = { SimSettingsOpener.openWirelessDebuggingSettings(this) },
+                    onOpenAccessibilitySettings = { SimSettingsOpener.openAccessibilitySettings(this) },
+                    onOpenBatterySettings = { SimSettingsOpener.openBatteryOptimizationSettings(this) },
+                    onOpenSimManager = { SimSettingsOpener.openSimManager(this) },
+                    onClearHistory = { app.repository.clearHistory() }
+                )
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        SimShiftApp.instance.refreshHealthAndSims()
+    }
+
+    private fun requestCorePermissions() {
+        val perms = buildList {
+            add(Manifest.permission.READ_PHONE_STATE)
+            add(Manifest.permission.ACCESS_FINE_LOCATION)
+            add(Manifest.permission.ACCESS_COARSE_LOCATION)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+        corePermissionsLauncher.launch(perms.toTypedArray())
+    }
+
+    private fun requestBackgroundLocation() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            backgroundLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        }
+    }
+
+    private fun captureWorkLocation() {
+        val app = SimShiftApp.instance
+        if (!app.geofenceManager.hasFineLocation()) {
+            requestCorePermissions()
+            Toast.makeText(this, "Concede permiso de ubicación y vuelve a tocar el botón.", Toast.LENGTH_LONG).show()
+            return
+        }
+        isCapturingLocation = true
+        lifecycleScope.launch {
+            try {
+                val loc = withContext(Dispatchers.IO) {
+                    app.geofenceManager.fetchFreshLocation(highAccuracy = true)
+                }
+                if (loc == null) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "No se pudo obtener señal GPS. Verifica que Ubicación esté encendida.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                } else {
+                    val label = app.geofenceManager.reverseGeocodeLabel(loc.latitude, loc.longitude)
+                    app.repository.updateConfig {
+                        it.copy(
+                            workZone = it.workZone.copy(
+                                latitude = loc.latitude,
+                                longitude = loc.longitude,
+                                addressLabel = label,
+                                geofenceEnabled = true
+                            )
+                        )
+                    }
+                    app.syncAutomationServices()
+                    app.evaluateAndSwitchIfNeeded(
+                        triggerSource = "Ubicación de trabajo fijada",
+                        overrideLocation = loc,
+                        bypassDebounce = true
+                    )
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Zona de trabajo guardada (±${loc.accuracyMeters.toInt()} m).",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            } finally {
+                isCapturingLocation = false
+            }
+        }
+    }
+}

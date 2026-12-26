@@ -1,0 +1,29 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Subtle outer ring -->
+    <path
+        android:fillColor="#164E63"
+        android:pathData="M54,18a36,36 0 1,0 0,72a36,36 0 1,0 0,-72z" />
+    <!-- Physical SIM card shape (left-back) -->
+    <path
+        android:fillColor="#E0F2FE"
+        android:pathData="M31,34h17l7,7v25c0,2.2 -1.8,4 -4,4H31c-2.2,0 -4,-1.8 -4,-4V38c0,-2.2 1.8,-4 4,-4z" />
+    <!-- SIM chip detail -->
+    <path
+        android:fillColor="#0284C7"
+        android:pathData="M33,48h12v11H33z" />
+    <!-- eSIM / swapped card (right-front) -->
+    <path
+        android:fillColor="#34D399"
+        android:pathData="M56,38h17l7,7v25c0,2.2 -1.8,4 -4,4H56c-2.2,0 -4,-1.8 -4,-4V42c0,-2.2 1.8,-4 4,-4z" />
+    <!-- Swap bidirectional arrow badge -->
+    <path
+        android:fillColor="#082F49"
+        android:pathData="M54,44a12,12 0 1,0 0,24a12,12 0 1,0 0,-24z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M58.5,52.5l3,3 -3,3v-2h-7v-2h7v-2zM49.5,61.5l-3,-3 3,-3v2h7v2h-7v2z" />
+</vector>
