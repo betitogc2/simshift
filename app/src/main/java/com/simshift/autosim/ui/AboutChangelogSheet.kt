@@ -46,7 +46,7 @@ import com.simshift.autosim.domain.EngineHealthState
 import com.simshift.autosim.domain.ShizukuStatus
 import com.simshift.autosim.ui.theme.AppTheme
 
-const val SIMSHIFT_VERSION_LABEL = "v1.2.2"
+const val SIMSHIFT_VERSION_LABEL = "v1.2.3"
 const val SIMSHIFT_RELEASE_DATE = "27 dic 2026"
 
 private data class ChangelogRelease(
@@ -60,8 +60,15 @@ private val SimShiftChangelog = listOf(
         version = SIMSHIFT_VERSION_LABEL,
         date = SIMSHIFT_RELEASE_DATE,
         highlights = listOf(
+            "Recorte estricto (clipToOutline + clipToBounds + zIndex) en el mapa nativo: la barra superior, el botón de cerrar y el buscador de direcciones ya quedan siempre visibles por encima del mapa."
+        )
+    ),
+    ChangelogRelease(
+        version = "v1.2.2",
+        date = "27 dic 2026",
+        highlights = listOf(
             "Mapas 100% libres sin API key: cambio de proveedor de calles a OpenStreetMap (MAPNIK) + vista Satélite (Esri).",
-            "Selector de mapa a pantalla completa dentro de la misma ventana de la app: corrige definitivamente el buscador superior y el botón «Guardar esta ubicación» sobre la barra de gestos de Samsung."
+            "Selector de mapa a pantalla completa dentro de la misma ventana de la app: corrige el botón «Guardar esta ubicación» sobre la barra de gestos de Samsung."
         )
     ),
     ChangelogRelease(

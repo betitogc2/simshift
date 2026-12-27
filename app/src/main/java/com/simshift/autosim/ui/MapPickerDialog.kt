@@ -2,6 +2,9 @@ package com.simshift.autosim.ui
 
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.GradientDrawable
+import android.view.ViewGroup
+import android.view.ViewOutlineProvider
+import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -50,10 +53,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import kotlinx.coroutines.launch
 import org.osmdroid.config.Configuration
 import org.osmdroid.events.MapEventsReceiver
@@ -61,6 +66,7 @@ import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.util.MapTileIndex
+import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.MapEventsOverlay
 import org.osmdroid.views.overlay.Marker
@@ -109,7 +115,7 @@ fun MapPickerDialog(
     // Initialize osmdroid with custom User-Agent and clean cache folder for v1.2.2+
     remember {
         val osmdroidCfg = Configuration.getInstance()
-        osmdroidCfg.userAgentValue = "SimShift/1.2.2 (Android; ${context.packageName})"
+        osmdroidCfg.userAgentValue = "SimShift/1.2.3 (Android; ${context.packageName})"
         val cacheBase = File(context.cacheDir, "osmdroid_osm")
         cacheBase.mkdirs()
         osmdroidCfg.osmdroidBasePath = cacheBase
@@ -130,7 +136,12 @@ fun MapPickerDialog(
         MapView(context).apply {
             setTileSource(TileSourceFactory.MAPNIK)
             setMultiTouchControls(true)
+            zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
             isTilesScaledToDpi = true
+            clipChildren = true
+            clipToPadding = true
+            outlineProvider = ViewOutlineProvider.BOUNDS
+            clipToOutline = true
             controller.setZoom(16.5)
             controller.setCenter(GeoPoint(pickedLat, pickedLon))
         }
@@ -257,10 +268,13 @@ fun MapPickerDialog(
                 .navigationBarsPadding()
                 .imePadding()
         ) {
-            // Header bar
+            // Header bar (explicit zIndex above MapView so tiles can never cover search bar)
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
-                modifier = Modifier.fillMaxWidth()
+                shadowElevation = 3.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .zIndex(2f)
             ) {
                 Column {
                     Row(
@@ -325,15 +339,34 @@ fun MapPickerDialog(
                 }
             }
 
-            // Native MapView area
+            // Native MapView area (strictly clipped at both Android RenderNode and Compose levels)
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
+                    .zIndex(0f)
+                    .clipToBounds()
             ) {
                 AndroidView(
-                    factory = { mapView },
-                    modifier = Modifier.fillMaxSize()
+                    factory = { ctx ->
+                        (mapView.parent as? ViewGroup)?.removeView(mapView)
+                        FrameLayout(ctx).apply {
+                            clipChildren = true
+                            clipToPadding = true
+                            outlineProvider = ViewOutlineProvider.BOUNDS
+                            clipToOutline = true
+                            addView(
+                                mapView,
+                                FrameLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                )
+                            )
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clipToBounds()
                 )
 
                 Column(
@@ -379,11 +412,14 @@ fun MapPickerDialog(
                 }
             }
 
-            // Bottom confirm card (guaranteed above Samsung gesture bar)
+            // Bottom confirm card (guaranteed above Samsung gesture bar and MapView)
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shadowElevation = 3.dp,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .zIndex(2f)
             ) {
                 Column(
                     modifier = Modifier
