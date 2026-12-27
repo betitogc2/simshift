@@ -136,18 +136,18 @@ object ShizukuSimSwitcher {
     }
 
     fun getStatus(context: Context): ShizukuStatus {
+        val installed = isShizukuInstalled(context)
         val binderAlive = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
         if (!binderAlive) {
-            return if (isShizukuInstalled(context)) {
-                ShizukuStatus.NOT_RUNNING
-            } else {
-                ShizukuStatus.NOT_INSTALLED
-            }
+            return if (installed) ShizukuStatus.NOT_RUNNING else ShizukuStatus.NOT_INSTALLED
         }
         val granted = runCatching {
             !Shizuku.isPreV11() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
         }.getOrDefault(false)
-        return if (granted) ShizukuStatus.READY else ShizukuStatus.NEEDS_PERMISSION
+        if (granted) return ShizukuStatus.READY
+        // If Shizuku Manager APK was uninstalled while daemon stayed alive in RAM,
+        // requestPermission() cannot open any UI -> report NOT_INSTALLED so user installs Shizuku-Next.
+        return if (installed) ShizukuStatus.NEEDS_PERMISSION else ShizukuStatus.NOT_INSTALLED
     }
 
     fun getUidOrMinusOne(): Int {
@@ -156,14 +156,30 @@ object ShizukuSimSwitcher {
         }.getOrDefault(-1)
     }
 
-    fun requestPermission(): Boolean {
+    enum class PermissionRequestOutcome {
+        ALREADY_GRANTED,
+        DIALOG_REQUESTED,
+        OPEN_SHIZUKU_MANUALLY,
+        NOT_INSTALLED,
+        NOT_RUNNING
+    }
+
+    fun requestPermission(context: Context): PermissionRequestOutcome {
+        if (!isShizukuInstalled(context)) return PermissionRequestOutcome.NOT_INSTALLED
+        val alive = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
+        if (!alive) return PermissionRequestOutcome.NOT_RUNNING
         return try {
-            if (!Shizuku.pingBinder() || Shizuku.isPreV11()) return false
-            if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) return true
+            if (Shizuku.isPreV11()) return PermissionRequestOutcome.OPEN_SHIZUKU_MANUALLY
+            if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
+                return PermissionRequestOutcome.ALREADY_GRANTED
+            }
+            if (Shizuku.shouldShowRequestPermissionRationale()) {
+                return PermissionRequestOutcome.OPEN_SHIZUKU_MANUALLY
+            }
             Shizuku.requestPermission(PERMISSION_REQUEST_CODE)
-            true
+            PermissionRequestOutcome.DIALOG_REQUESTED
         } catch (_: Exception) {
-            false
+            PermissionRequestOutcome.OPEN_SHIZUKU_MANUALLY
         }
     }
 

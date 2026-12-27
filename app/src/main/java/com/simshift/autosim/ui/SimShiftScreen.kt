@@ -254,6 +254,7 @@ fun SimShiftScreen(
                         selectedTab = 1
                     },
                     onOpenShizukuGuide = { showShizukuGuide = true },
+                    onDownloadShizukuNext = onDownloadShizukuNext,
                     onRequestShizukuPermission = onRequestShizukuPermission,
                     onRequestCorePermissions = onRequestCorePermissions,
                     onRequestBackgroundLocation = onRequestBackgroundLocation,
@@ -320,6 +321,7 @@ private fun DashboardTab(
     onEditZone: (String) -> Unit,
     onAddZoneAndEdit: () -> Unit,
     onOpenShizukuGuide: () -> Unit,
+    onDownloadShizukuNext: () -> Unit,
     onRequestShizukuPermission: () -> Unit,
     onRequestCorePermissions: () -> Unit,
     onRequestBackgroundLocation: () -> Unit,
@@ -480,7 +482,10 @@ private fun DashboardTab(
                                             contentColor = if (sim.isEmbedded) sem.onSuccessContainer else MaterialTheme.colorScheme.onPrimaryContainer
                                         )
                                     } else {
-                                        ButtonDefaults.filledTonalButtonColors()
+                                        ButtonDefaults.filledTonalButtonColors(
+                                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     },
                                     modifier = Modifier.weight(1f)
                                 ) {
@@ -664,6 +669,27 @@ private fun DashboardTab(
                         }
                     }
                 )
+
+                // Always-visible quick action buttons so installing/configuring Shizuku-Next is never hidden
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (h.shizukuStatus == ShizukuStatus.NOT_INSTALLED || h.isLegacyPlayStoreShizuku) {
+                        Button(
+                            onClick = onDownloadShizukuNext,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Instalar Shizuku-Next", maxLines = 1)
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onOpenShizukuGuide,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Opciones / Guía Shizuku", maxLines = 1)
+                    }
+                }
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 

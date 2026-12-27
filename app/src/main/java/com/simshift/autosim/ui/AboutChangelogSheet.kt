@@ -46,7 +46,7 @@ import com.simshift.autosim.domain.EngineHealthState
 import com.simshift.autosim.domain.ShizukuStatus
 import com.simshift.autosim.ui.theme.AppTheme
 
-const val SIMSHIFT_VERSION_LABEL = "v1.1.1"
+const val SIMSHIFT_VERSION_LABEL = "v1.1.2"
 const val SIMSHIFT_RELEASE_DATE = "26 dic 2026"
 
 private data class ChangelogRelease(
@@ -59,6 +59,15 @@ private val SimShiftChangelog = listOf(
     ChangelogRelease(
         version = SIMSHIFT_VERSION_LABEL,
         date = SIMSHIFT_RELEASE_DATE,
+        highlights = listOf(
+            "Corrección del botón «Autorizar» de Shizuku: ahora detecta correctamente cuando la app de Shizuku no está instalada (aunque quede un proceso residual en RAM) y abre directamente la descarga de Shizuku-Next o la app de Shizuku con aviso claro.",
+            "Botones «Instalar Shizuku-Next» y «Opciones / Guía Shizuku» siempre visibles directamente en la tarjeta de Motores y permisos de Inicio.",
+            "Mejor contraste visual entre la SIM de datos activa y la inactiva en los botones rápidos de Inicio."
+        )
+    ),
+    ChangelogRelease(
+        version = "v1.1.1",
+        date = "26 dic 2026",
         highlights = listOf(
             "Instalación directa de Shizuku-Next (APK oficial con Watchdog y auto-inicio sin root) desde la app, manteniendo SimShift libre de permisos bloqueados por Google Play Protect.",
             "Detección de versión de Shizuku instalada (avisa si tienes la versión 13.5.4 de Play Store y ofrece acceso en 1 toque a Info de App).",

@@ -90,13 +90,42 @@ class MainActivity : ComponentActivity() {
                     onRequestCorePermissions = { requestCorePermissions() },
                     onRequestBackgroundLocation = { requestBackgroundLocation() },
                     onRequestShizukuPermission = {
-                        val requested = ShizukuSimSwitcher.requestPermission()
-                        if (!requested) {
-                            Toast.makeText(
-                                this,
-                                "Inicia Shizuku primero vía Depuración inalámbrica.",
-                                Toast.LENGTH_LONG
-                            ).show()
+                        when (ShizukuSimSwitcher.requestPermission(this)) {
+                            ShizukuSimSwitcher.PermissionRequestOutcome.ALREADY_GRANTED -> {
+                                app.refreshHealthAndSims()
+                                Toast.makeText(this, "SimShift ya está autorizado en Shizuku.", Toast.LENGTH_SHORT).show()
+                            }
+                            ShizukuSimSwitcher.PermissionRequestOutcome.DIALOG_REQUESTED -> {
+                                Toast.makeText(
+                                    this,
+                                    "Acepta el permiso en el diálogo de Shizuku (o ábrelo en Aplicaciones autorizadas).",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                            ShizukuSimSwitcher.PermissionRequestOutcome.OPEN_SHIZUKU_MANUALLY -> {
+                                Toast.makeText(
+                                    this,
+                                    "Abriendo Shizuku: ve a «Aplicaciones autorizadas» y activa SimShift.",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                                SimSettingsOpener.openShizukuOrStore(this)
+                            }
+                            ShizukuSimSwitcher.PermissionRequestOutcome.NOT_INSTALLED -> {
+                                Toast.makeText(
+                                    this,
+                                    "Shizuku no está instalado. Descargando Shizuku-Next APK…",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                                SimSettingsOpener.downloadShizukuNextApk(this)
+                            }
+                            ShizukuSimSwitcher.PermissionRequestOutcome.NOT_RUNNING -> {
+                                Toast.makeText(
+                                    this,
+                                    "Shizuku está detenido. Ábrelo e inícialo por Depuración inalámbrica.",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                                SimSettingsOpener.openShizukuOrStore(this)
+                            }
                         }
                     },
                     onDownloadShizukuNext = {
