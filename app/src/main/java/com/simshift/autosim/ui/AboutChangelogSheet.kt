@@ -46,7 +46,7 @@ import com.simshift.autosim.domain.EngineHealthState
 import com.simshift.autosim.domain.ShizukuStatus
 import com.simshift.autosim.ui.theme.AppTheme
 
-const val SIMSHIFT_VERSION_LABEL = "v1.2.0"
+const val SIMSHIFT_VERSION_LABEL = "v1.2.1"
 const val SIMSHIFT_RELEASE_DATE = "27 dic 2026"
 
 private data class ChangelogRelease(
@@ -59,6 +59,14 @@ private val SimShiftChangelog = listOf(
     ChangelogRelease(
         version = SIMSHIFT_VERSION_LABEL,
         date = SIMSHIFT_RELEASE_DATE,
+        highlights = listOf(
+            "Mapa nativo con osmdroid (reemplaza WebView/CDN): carga rápida y confiable de calles y vista Satélite en 1 toque, con círculo real del radio en metros.",
+            "Ajuste de barras del sistema (navigationBarsPadding / statusBarsPadding) en el selector de mapa para que el botón «Guardar esta ubicación» quede completamente visible en Samsung."
+        )
+    ),
+    ChangelogRelease(
+        version = "v1.2.0",
+        date = "27 dic 2026",
         highlights = listOf(
             "Selector visual de mapa interactivo dentro de SimShift: busca cualquier lugar/dirección, toca o arrastra el pin y visualiza el círculo real del radio de tu zona sin escribir coordenadas.",
             "Integración directa con Google Maps: abre Maps o comparte cualquier pin (Compartir → SimShift), con resolución automática de enlaces cortos maps.app.goo.gl.",

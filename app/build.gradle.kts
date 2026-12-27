@@ -22,8 +22,8 @@ android {
         applicationId = "com.simshift.autosim"
         minSdk = 29
         targetSdk = 36
-        versionCode = 6
-        versionName = "1.2.0"
+        versionCode = 7
+        versionName = "1.2.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -85,6 +85,7 @@ dependencies {
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("com.google.android.gms:play-services-location:21.3.0")
+    implementation("org.osmdroid:osmdroid-android:6.1.20")
 
     // Shizuku + HiddenApiBypass for silent background data-SIM switching without root
     implementation("dev.rikka.shizuku:api:13.1.5")

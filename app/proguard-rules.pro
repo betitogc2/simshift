@@ -9,7 +9,4 @@
 -keep class com.simshift.autosim.switcher.** { *; }
 -keep class com.simshift.autosim.location.** { *; }
 -keep class com.simshift.autosim.tile.** { *; }
--keepattributes *Annotation*
--keepclassmembers class * {
-    @android.webkit.JavascriptInterface <methods>;
-}
+-dontwarn org.osmdroid.**

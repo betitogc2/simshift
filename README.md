@@ -6,8 +6,8 @@ Aplicación nativa de Android (**Kotlin + Jetpack Compose / Material 3**) diseñ
 
 ## Descargar última versión (APK)
 
-- **Descarga directa (`v1.2.0`):** **[Descargar `SimShift-v1.2.0-release.apk`](https://github.com/betitogc2/simshift/raw/main/releases/SimShift-v1.2.0-release.apk)**
-- **Notas de la versión:** [GitHub Releases (`v1.2.0`)](https://github.com/betitogc2/simshift/releases/latest)
+- **Descarga directa (`v1.2.1`):** **[Descargar `SimShift-v1.2.1-release.apk`](https://github.com/betitogc2/simshift/raw/main/releases/SimShift-v1.2.1-release.apk)**
+- **Notas de la versión:** [GitHub Releases (`v1.2.1`)](https://github.com/betitogc2/simshift/releases/latest)
 
 ## ¿Por qué existe SimShift?
 
