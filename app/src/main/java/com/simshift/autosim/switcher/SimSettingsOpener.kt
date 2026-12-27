@@ -63,6 +63,11 @@ object SimSettingsOpener {
         runCatching { context.startActivity(intent) }
     }
 
+    const val SHIZUKU_NEXT_DIRECT_APK_URL =
+        "https://github.com/rushiranpise/Shizuku-Next/releases/latest/download/shizuku-next.apk"
+    const val SHIZUKU_NEXT_RELEASES_URL =
+        "https://github.com/rushiranpise/Shizuku-Next/releases/latest"
+
     fun openShizukuOrStore(context: Context) {
         val launch = context.packageManager.getLaunchIntentForPackage(SHIZUKU_PACKAGE)
         if (launch != null) {
@@ -70,11 +75,29 @@ object SimSettingsOpener {
             runCatching { context.startActivity(launch) }
             return
         }
+        downloadShizukuNextApk(context)
+    }
+
+    fun downloadShizukuNextApk(context: Context) {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(SHIZUKU_NEXT_DIRECT_APK_URL))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(intent) }
+    }
+
+    fun openShizukuPlayStore(context: Context) {
         val market = Intent(
             Intent.ACTION_VIEW,
             Uri.parse("https://play.google.com/store/apps/details?id=$SHIZUKU_PACKAGE")
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { context.startActivity(market) }
+    }
+
+    fun openShizukuAppInfo(context: Context) {
+        val intent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:$SHIZUKU_PACKAGE")
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(intent) }
     }
 
     fun openBatteryOptimizationSettings(context: Context) {

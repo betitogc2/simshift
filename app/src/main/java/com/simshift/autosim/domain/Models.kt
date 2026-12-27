@@ -191,13 +191,22 @@ enum class ShizukuStatus(val label: String) {
 data class EngineHealthState(
     val shizukuStatus: ShizukuStatus = ShizukuStatus.NOT_INSTALLED,
     val shizukuUid: Int = -1,
+    val shizukuVersionName: String? = null,
+    val usbDebuggingEnabled: Boolean = false,
+    val adbTimeoutDisabled: Boolean = false,
     val hasPhonePermission: Boolean = false,
     val hasFineLocation: Boolean = false,
     val hasBackgroundLocation: Boolean = false,
     val hasNotificationsPermission: Boolean = true,
     val ignoringBatteryOptimizations: Boolean = false,
     val monitorServiceRunning: Boolean = false
-)
+) {
+    val isLegacyPlayStoreShizuku: Boolean
+        get() {
+            val v = shizukuVersionName ?: return false
+            return v.startsWith("13.5") || v.startsWith("13.4") || v.startsWith("13.3") || v.startsWith("12.")
+        }
+}
 
 data class LiveRuntimeState(
     val activeSims: List<SimSlotInfo> = emptyList(),

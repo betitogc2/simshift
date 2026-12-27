@@ -43,9 +43,11 @@ object ShizukuSimSwitcher {
         val detail: String
     )
 
-    fun isShizukuInstalled(context: Context): Boolean {
+    fun isShizukuInstalled(context: Context): Boolean = getInstalledVersionName(context) != null
+
+    fun getInstalledVersionName(context: Context): String? {
         return try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 context.packageManager.getPackageInfo(
                     SHIZUKU_PACKAGE,
                     PackageManager.PackageInfoFlags.of(0)
@@ -54,10 +56,83 @@ object ShizukuSimSwitcher {
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(SHIZUKU_PACKAGE, 0)
             }
-            true
+            pkgInfo.versionName ?: "instalado"
         } catch (_: Exception) {
-            false
+            null
         }
+    }
+
+    /**
+     * Applies non-root Samsung stability optimizations using the active Shizuku Binder session:
+     * 1. Grants WRITE_SECURE_SETTINGS to Shizuku so Shizuku-Next / thedjchi fork can auto-start on boot & run Watchdog.
+     * 2. Adds Shizuku and SimShift to Android's Doze power-save whitelist (IDeviceIdleController).
+     */
+    fun applySamsungStabilityTweaks(context: Context): Pair<Boolean, String> {
+        if (getStatus(context) != ShizukuStatus.READY) {
+            return false to "Inicia y autoriza Shizuku primero para optimizar."
+        }
+        val notes = mutableListOf<String>()
+        var anySuccess = false
+
+        // 1. Grant WRITE_SECURE_SETTINGS to Shizuku package for non-root autostart & watchdog
+        runCatching {
+            val pm = getService("package", "android.content.pm.IPackageManager")
+            invoke(
+                pm,
+                "android.content.pm.IPackageManager",
+                "grantRuntimePermission",
+                arrayOf(String::class.java, String::class.java, Int::class.javaPrimitiveType!!),
+                SHIZUKU_PACKAGE,
+                "android.permission.WRITE_SECURE_SETTINGS",
+                0
+            )
+            anySuccess = true
+            notes.add("WRITE_SECURE_SETTINGS concedido a Shizuku")
+        }.onFailure {
+            // Try PermissionManager on Android 11+ (API 30+)
+            runCatching {
+                val permMgr = getService("permissionmgr", "android.permission.IPermissionManager")
+                invoke(
+                    permMgr,
+                    "android.permission.IPermissionManager",
+                    "grantRuntimePermission",
+                    arrayOf(String::class.java, String::class.java, Int::class.javaPrimitiveType!!),
+                    SHIZUKU_PACKAGE,
+                    "android.permission.WRITE_SECURE_SETTINGS",
+                    0
+                )
+                anySuccess = true
+                notes.add("WRITE_SECURE_SETTINGS concedido a Shizuku")
+            }
+        }
+
+        // 2. Whitelist Shizuku & SimShift from Doze / battery sleep
+        runCatching {
+            val idle = getService("deviceidle", "android.os.IDeviceIdleController")
+            invoke(
+                idle,
+                "android.os.IDeviceIdleController",
+                "addPowerSaveWhitelistApp",
+                arrayOf(String::class.java),
+                SHIZUKU_PACKAGE
+            )
+            invoke(
+                idle,
+                "android.os.IDeviceIdleController",
+                "addPowerSaveWhitelistApp",
+                arrayOf(String::class.java),
+                context.packageName
+            )
+            anySuccess = true
+            notes.add("Shizuku y SimShift excluidos de Doze")
+        }
+
+        val summary = if (notes.isNotEmpty()) {
+            notes.joinToString(" • ")
+        } else {
+            "One UI restringió el ajuste automático; revisa Batería → Sin restricciones y Opciones de desarrollador."
+        }
+        return anySuccess to summary
     }
 
     fun getStatus(context: Context): ShizukuStatus {

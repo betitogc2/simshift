@@ -101,8 +101,11 @@ fun SimShiftScreen(
     onRequestCorePermissions: () -> Unit,
     onRequestBackgroundLocation: () -> Unit,
     onRequestShizukuPermission: () -> Unit,
+    onDownloadShizukuNext: () -> Unit,
     onOpenShizuku: () -> Unit,
+    onOpenShizukuAppInfo: () -> Unit,
     onOpenDevSettings: () -> Unit,
+    onOptimizeSamsungStability: () -> Unit,
     onOpenBatterySettings: () -> Unit,
     onOpenSimManager: () -> Unit,
     onClearHistory: () -> Unit
@@ -294,9 +297,13 @@ fun SimShiftScreen(
 
     if (showShizukuGuide) {
         ShizukuGuideSheet(
+            health = runtime.health,
+            onDownloadShizukuNext = onDownloadShizukuNext,
             onOpenShizuku = onOpenShizuku,
+            onOpenShizukuAppInfo = onOpenShizukuAppInfo,
             onOpenDevSettings = onOpenDevSettings,
             onRequestShizukuPermission = onRequestShizukuPermission,
+            onOptimizeSamsungStability = onOptimizeSamsungStability,
             onDismiss = { showShizukuGuide = false }
         )
     }
@@ -629,19 +636,25 @@ private fun DashboardTab(
             val h = runtime.health
             SectionCard(
                 title = "Motores y permisos",
-                subtitle = "Shizuku realiza el cambio silencioso con pantalla apagada; si se detiene al reiniciar, recibes notificación en 1 toque.",
+                subtitle = "Shizuku realiza el cambio silencioso con pantalla apagada; instala Shizuku-Next para auto-inicio y Watchdog.",
                 icon = Icons.Rounded.Security
             ) {
-                val shizukuOk = h.shizukuStatus == ShizukuStatus.READY
+                val shizukuOk = h.shizukuStatus == ShizukuStatus.READY && !h.isLegacyPlayStoreShizuku
+                val versionSuffix = h.shizukuVersionName?.let { " (v$it)" }.orEmpty()
+                val shizukuSubtitle = when {
+                    h.isLegacyPlayStoreShizuku -> "${h.shizukuStatus.label}$versionSuffix • Actualiza a Shizuku-Next"
+                    else -> "${h.shizukuStatus.label}$versionSuffix"
+                }
                 StatusActionRow(
                     title = "Shizuku (Motor silencioso)",
-                    subtitle = h.shizukuStatus.label,
+                    subtitle = shizukuSubtitle,
                     isOk = shizukuOk,
-                    actionLabel = when (h.shizukuStatus) {
-                        ShizukuStatus.READY -> "Listo"
-                        ShizukuStatus.NEEDS_PERMISSION -> "Autorizar"
-                        ShizukuStatus.NOT_RUNNING,
-                        ShizukuStatus.NOT_INSTALLED -> "Guía"
+                    actionLabel = when {
+                        h.shizukuStatus == ShizukuStatus.NOT_INSTALLED -> "Instalar"
+                        h.shizukuStatus == ShizukuStatus.NEEDS_PERMISSION -> "Autorizar"
+                        h.isLegacyPlayStoreShizuku -> "Mejorar"
+                        h.shizukuStatus == ShizukuStatus.NOT_RUNNING -> "Iniciar"
+                        else -> "Listo"
                     },
                     onAction = {
                         if (h.shizukuStatus == ShizukuStatus.NEEDS_PERMISSION) {
@@ -650,6 +663,24 @@ private fun DashboardTab(
                             onOpenShizukuGuide()
                         }
                     }
+                )
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                val adbStable = h.usbDebuggingEnabled && h.adbTimeoutDisabled
+                StatusActionRow(
+                    title = "Estabilidad ADB (Samsung)",
+                    subtitle = if (adbStable) {
+                        "Depuración USB y sin caducidad ADB activos"
+                    } else {
+                        "Falta: " + listOfNotNull(
+                            if (!h.usbDebuggingEnabled) "Depuración USB" else null,
+                            if (!h.adbTimeoutDisabled) "Sin caducidad ADB" else null
+                        ).joinToString(" y ")
+                    },
+                    isOk = adbStable,
+                    actionLabel = if (adbStable) "Estable" else "Corregir",
+                    onAction = onOpenShizukuGuide
                 )
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

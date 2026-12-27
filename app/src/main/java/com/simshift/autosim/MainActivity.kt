@@ -99,8 +99,26 @@ class MainActivity : ComponentActivity() {
                             ).show()
                         }
                     },
+                    onDownloadShizukuNext = {
+                        SimSettingsOpener.downloadShizukuNextApk(this)
+                        Toast.makeText(
+                            this,
+                            "Descargando Shizuku-Next APK… Toca la descarga para instalar.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    },
                     onOpenShizuku = { SimSettingsOpener.openShizukuOrStore(this) },
+                    onOpenShizukuAppInfo = { SimSettingsOpener.openShizukuAppInfo(this) },
                     onOpenDevSettings = { SimSettingsOpener.openWirelessDebuggingSettings(this) },
+                    onOptimizeSamsungStability = {
+                        lifecycleScope.launch {
+                            val (_, msg) = withContext(Dispatchers.IO) {
+                                ShizukuSimSwitcher.applySamsungStabilityTweaks(this@MainActivity)
+                            }
+                            app.refreshHealthAndSims()
+                            Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+                        }
+                    },
                     onOpenBatterySettings = { SimSettingsOpener.openBatteryOptimizationSettings(this) },
                     onOpenSimManager = { SimSettingsOpener.openSimManager(this) },
                     onClearHistory = { app.repository.clearHistory() }

@@ -15,15 +15,20 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -37,8 +42,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.simshift.autosim.domain.EngineHealthState
+import com.simshift.autosim.domain.ShizukuStatus
+import com.simshift.autosim.ui.theme.AppTheme
 
-const val SIMSHIFT_VERSION_LABEL = "v1.1.0"
+const val SIMSHIFT_VERSION_LABEL = "v1.1.1"
 const val SIMSHIFT_RELEASE_DATE = "26 dic 2026"
 
 private data class ChangelogRelease(
@@ -52,6 +60,15 @@ private val SimShiftChangelog = listOf(
         version = SIMSHIFT_VERSION_LABEL,
         date = SIMSHIFT_RELEASE_DATE,
         highlights = listOf(
+            "Instalación directa de Shizuku-Next (APK oficial con Watchdog y auto-inicio sin root) desde la app, manteniendo SimShift libre de permisos bloqueados por Google Play Protect.",
+            "Detección de versión de Shizuku instalada (avisa si tienes la versión 13.5.4 de Play Store y ofrece acceso en 1 toque a Info de App).",
+            "Checklist en vivo y Estabilizador ADB en 1 toque para Samsung One UI (otorga WRITE_SECURE_SETTINGS a Shizuku y excluye Shizuku/SimShift de Doze)."
+        )
+    ),
+    ChangelogRelease(
+        version = "v1.1.0",
+        date = "26 dic 2026",
+        highlights = listOf(
             "Soporte multi-lugar: ahora puedes agregar múltiples lugares (Trabajo, Oficina 2, Casa, Planta, etc.) con botón «+ Agregar lugar».",
             "Reglas independientes por cada área: elige su propia SIM de datos destino, geocerca GPS y radio, redes Wi-Fi (conectado o por cercanía), horario/días y prioridad.",
             "SIM por defecto fuera de todos los lugares (p. ej. tu eSIM personal) y diagnóstico en vivo con estado y distancia a cada área."
@@ -61,8 +78,7 @@ private val SimShiftChangelog = listOf(
         version = "v1.0.1",
         date = "26 dic 2026",
         highlights = listOf(
-            "Compatibilidad total con Google Play Protect (Protección avanzada contra fraudes en México y Latinoamérica): se eliminó el permiso BIND_ACCESSIBILITY_SERVICE del manifiesto para instalar el APK directamente sin bloqueos.",
-            "Cambio silencioso con pantalla apagada mediante Shizuku + notificación prioritaria en 1 toque al Administrador de SIM de Samsung y Quick Settings Tile como respaldo."
+            "Compatibilidad total con Google Play Protect: se eliminó BIND_ACCESSIBILITY_SERVICE del manifiesto para instalar el APK directamente sin bloqueos."
         )
     ),
     ChangelogRelease(
@@ -213,12 +229,18 @@ fun AboutChangelogSheet(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ShizukuGuideSheet(
+    health: EngineHealthState,
+    onDownloadShizukuNext: () -> Unit,
     onOpenShizuku: () -> Unit,
+    onOpenShizukuAppInfo: () -> Unit,
     onOpenDevSettings: () -> Unit,
     onRequestShizukuPermission: () -> Unit,
+    onOptimizeSamsungStability: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sem = AppTheme.semantic
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -252,25 +274,66 @@ fun ShizukuGuideSheet(
                 }
                 Column {
                     Text(
-                        text = "Activar Shizuku en Samsung (sin root)",
+                        text = "Instalar y estabilizar Shizuku",
                         style = MaterialTheme.typography.titleMedium
                     )
                     Text(
-                        text = "Permite cambiar la SIM de datos incluso con la pantalla apagada",
+                        text = health.shizukuVersionName?.let { "Instalado: v$it • ${health.shizukuStatus.label}" }
+                            ?: "Shizuku-Next permite auto-inicio y Watchdog en Samsung sin root",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
-            val steps = listOf(
-                "1. Instala Shizuku desde Play Store (gratis y de código abierto).",
-                "2. En tu Samsung ve a Ajustes → Acerca del teléfono → Información de software y toca 7 veces «Número de compilación» para activar Opciones de desarrollador.",
-                "3. Conéctate a cualquier Wi-Fi, abre Shizuku → «Emparejamiento» → abre Opciones de desarrollador → activa «Depuración inalámbrica» → toca «Vincular dispositivo con código» e ingresa el código en la notificación de Shizuku.",
-                "4. Vuelve a Shizuku y toca «Iniciar». En ~3 segundos verás «Shizuku se está ejecutando».",
-                "5. Regresa a SimShift y pulsa «Autorizar Shizuku». ¡Listo! (Solo necesitas repetir el paso 4 si reinicias el celular)."
-            )
+            // Legacy Play Store Shizuku warning
+            if (health.isLegacyPlayStoreShizuku) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = sem.warningContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Versión de Play Store detectada (v${health.shizukuVersionName})",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = sem.onWarningContainer
+                        )
+                        Text(
+                            text = "Esta versión no incluye Watchdog ni inicio automático sin root. Para cambiar a Shizuku-Next, desinstala primero el Shizuku viejo (toca «Info de Shizuku») y luego pulsa «Descargar Shizuku-Next».",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = sem.onWarningContainer
+                        )
+                    }
+                }
+            }
 
+            // Direct 1-tap APK Download for Shizuku-Next
+            Button(
+                onClick = onDownloadShizukuNext,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Descargar e instalar Shizuku-Next (APK)")
+            }
+
+            // 1-tap Stability Optimizer via Shizuku when running
+            if (health.shizukuStatus == ShizukuStatus.READY) {
+                FilledTonalButton(
+                    onClick = onOptimizeSamsungStability,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Optimizar auto-inicio y batería vía Shizuku")
+                }
+            }
+
+            // Live Samsung Anti-Drop Checklist
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer,
@@ -280,26 +343,40 @@ fun ShizukuGuideSheet(
                     modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    steps.forEach { step ->
-                        Text(
-                            text = step,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
+                    Text(
+                        text = "Checklist anti-caídas en Samsung One UI",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    ChecklistItem(
+                        ok = health.usbDebuggingEnabled,
+                        text = "Depuración USB encendida (evita que Shizuku muera al salir del Wi-Fi)."
+                    )
+                    ChecklistItem(
+                        ok = health.adbTimeoutDisabled,
+                        text = "«Deshabilitar tiempo de espera de autorización de ADB» activado."
+                    )
+                    ChecklistItem(
+                        ok = health.shizukuVersionName != null && !health.isLegacyPlayStoreShizuku,
+                        text = "Usar Shizuku-Next (Watchdog + modo TCP + auto-inicio en Wi-Fi confiable)."
+                    )
+                    Text(
+                        text = "• En Opciones de desarrollador fija «Configuración predeterminada de USB» en «Solo carga» y pon Shizuku en Batería → «Sin restricciones».",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedButton(
                     onClick = onOpenShizuku,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
+                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(5.dp))
                     Text("Abrir Shizuku")
                 }
                 OutlinedButton(
@@ -307,21 +384,58 @@ fun ShizukuGuideSheet(
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(5.dp))
                     Text("Desarrollador")
                 }
             }
 
-            Button(
-                onClick = {
-                    onRequestShizukuPermission()
-                    onDismiss()
-                },
-                modifier = Modifier.fillMaxWidth()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("Autorizar SimShift en Shizuku")
+                if (health.shizukuVersionName != null) {
+                    OutlinedButton(
+                        onClick = onOpenShizukuAppInfo,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Info / Batería Shizuku")
+                    }
+                }
+                FilledTonalButton(
+                    onClick = {
+                        onRequestShizukuPermission()
+                        onDismiss()
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Autorizar SimShift")
+                }
             }
+
             Spacer(Modifier.height(4.dp))
         }
+    }
+}
+
+@Composable
+private fun ChecklistItem(ok: Boolean, text: String) {
+    val sem = AppTheme.semantic
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Icon(
+            imageVector = if (ok) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
+            contentDescription = null,
+            tint = if (ok) sem.success else sem.warning,
+            modifier = Modifier
+                .padding(top = 2.dp)
+                .size(16.dp)
+        )
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface
+        )
     }
 }

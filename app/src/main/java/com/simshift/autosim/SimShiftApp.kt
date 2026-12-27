@@ -121,9 +121,27 @@ class SimShiftApp : Application() {
     fun inspectHealth(): EngineHealthState {
         val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
         val ignoringBattery = pm?.isIgnoringBatteryOptimizations(packageName) == true
+        val usbDebug = runCatching {
+            android.provider.Settings.Global.getInt(
+                contentResolver,
+                android.provider.Settings.Global.ADB_ENABLED,
+                0
+            ) == 1
+        }.getOrDefault(false)
+        val adbTimeoutOff = runCatching {
+            android.provider.Settings.Global.getLong(
+                contentResolver,
+                "adb_allowed_connection_time",
+                604_800_000L
+            ) == 0L
+        }.getOrDefault(false)
+
         return EngineHealthState(
             shizukuStatus = ShizukuSimSwitcher.getStatus(this),
             shizukuUid = ShizukuSimSwitcher.getUidOrMinusOne(),
+            shizukuVersionName = ShizukuSimSwitcher.getInstalledVersionName(this),
+            usbDebuggingEnabled = usbDebug,
+            adbTimeoutDisabled = adbTimeoutOff,
             hasPhonePermission = simInspector.hasPhoneStatePermission(),
             hasFineLocation = geofenceManager.hasFineLocation(),
             hasBackgroundLocation = geofenceManager.hasBackgroundLocation(),
