@@ -15,9 +15,10 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
-    <!-- Foreground monitor, boot recovery & notifications -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <!-- Interactive map tiles & resolving Google Maps short share links -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Background recovery & switch-only notifications -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
@@ -27,6 +28,7 @@
         <package android:name="moe.shizuku.privileged.api" />
         <package android:name="com.samsung.android.app.telephonyui" />
         <package android:name="com.android.settings" />
+        <package android:name="com.google.android.apps.maps" />
         <intent>
             <action android:name="com.samsung.settings.SIMCARD_MGT" />
         </intent>
@@ -50,14 +52,19 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Allow sharing a pin directly from Google Maps -> SimShift -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="geo" />
+            </intent-filter>
         </activity>
-
-        <!-- Foreground service for reliable location/Wi-Fi/schedule monitoring -->
-        <service
-            android:name=".location.SimShiftMonitorService"
-            android:enabled="true"
-            android:exported="false"
-            android:foregroundServiceType="location" />
 
         <!-- Quick Settings Tile for instant 1-tap Data SIM switching -->
         <service
@@ -77,13 +84,19 @@
             android:enabled="true"
             android:exported="false" />
 
-        <!-- Notification quick-action receiver (retry switch / open SIM settings / resume auto) -->
+        <!-- Silent periodic verification receiver (zero persistent notification) -->
+        <receiver
+            android:name=".location.PeriodicCheckReceiver"
+            android:enabled="true"
+            android:exported="false" />
+
+        <!-- Notification quick-action receiver -->
         <receiver
             android:name=".location.NotificationActionReceiver"
             android:enabled="true"
             android:exported="false" />
 
-        <!-- Boot, package update & unlock recovery -->
+        <!-- Boot & package update recovery -->
         <receiver
             android:name=".location.BootReceiver"
             android:enabled="true"

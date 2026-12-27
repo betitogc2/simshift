@@ -120,6 +120,21 @@ object SimSettingsOpener {
         runCatching { context.startActivity(intent) }
     }
 
+    fun openGoogleMaps(context: Context, lat: Double?, lon: Double?) {
+        val uri = if (lat != null && lon != null) {
+            Uri.parse("geo:$lat,$lon?z=16")
+        } else {
+            Uri.parse("geo:19.4326,-99.1332?z=12")
+        }
+        val mapsIntent = Intent(Intent.ACTION_VIEW, uri)
+            .setPackage("com.google.android.apps.maps")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (runCatching { context.startActivity(mapsIntent) }.isFailure) {
+            val generic = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { context.startActivity(generic) }
+        }
+    }
+
     fun openWirelessDebuggingSettings(context: Context) {
         val devIntent = Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

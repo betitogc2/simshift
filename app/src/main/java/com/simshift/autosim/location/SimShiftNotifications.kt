@@ -1,7 +1,6 @@
 package com.simshift.autosim.location
 
 import android.Manifest
-import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -17,13 +16,18 @@ import com.simshift.autosim.R
 import com.simshift.autosim.domain.SimSlotInfo
 import com.simshift.autosim.switcher.SimSettingsOpener
 
+/**
+ * Clean, switch-only notifications:
+ * - Zero persistent foreground notifications.
+ * - Notifies ONLY when the active mobile data SIM actually changes (plus optional 1-tap fallback if Shizuku fails).
+ */
 object SimShiftNotifications {
 
-    const val CHANNEL_MONITOR = "simshift_monitor"
+    const val CHANNEL_MONITOR_LEGACY = "simshift_monitor"
     const val CHANNEL_SWITCHES = "simshift_switches"
     const val CHANNEL_ALERTS = "simshift_alerts"
 
-    const val NOTIF_ID_MONITOR = 1001
+    const val NOTIF_ID_MONITOR_LEGACY = 1001
     const val NOTIF_ID_SWITCH_RESULT = 1002
     const val NOTIF_ID_MANUAL_ACTION = 1003
     const val NOTIF_ID_SHIZUKU_STOPPED = 1004
@@ -31,75 +35,35 @@ object SimShiftNotifications {
     fun ensureChannels(context: Context) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
 
-        val monitorChannel = NotificationChannel(
-            CHANNEL_MONITOR,
-            "Monitoreo de zonas activo",
-            NotificationManager.IMPORTANCE_LOW
-        ).apply {
-            description = "Muestra en silencio tu zona actual y la SIM de datos activa."
-            setShowBadge(false)
-        }
+        // Clean up any leftover persistent monitor notification/channel from v1.1.x
+        runCatching { nm.cancel(NOTIF_ID_MONITOR_LEGACY) }
+        runCatching { nm.deleteNotificationChannel(CHANNEL_MONITOR_LEGACY) }
 
         val switchChannel = NotificationChannel(
             CHANNEL_SWITCHES,
-            "Cambios automáticos de SIM",
+            "Cambios de red móvil",
             NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
-            description = "Confirma cuando SimShift cambia entre tu SIM física y tu eSIM."
+            description = "Avisa únicamente cuando cambia la SIM de datos móviles."
         }
 
         val alertChannel = NotificationChannel(
             CHANNEL_ALERTS,
-            "Avisos y acciones rápidas",
+            "Acción rápida de SIM",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Avisos cuando Shizuku se detiene al reiniciar o se requiere acción rápida."
+            description = "Avisos opcionales si Shizuku no pudo aplicar un cambio automático."
         }
 
-        nm.createNotificationChannel(monitorChannel)
         nm.createNotificationChannel(switchChannel)
         nm.createNotificationChannel(alertChannel)
-    }
-
-    fun buildMonitorNotification(
-        context: Context,
-        title: String,
-        subtitle: String
-    ): Notification {
-        ensureChannels(context)
-        val openAppIntent = PendingIntent.getActivity(
-            context,
-            0,
-            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val checkNowIntent = PendingIntent.getBroadcast(
-            context,
-            10,
-            Intent(context, NotificationActionReceiver::class.java)
-                .setAction(NotificationActionReceiver.ACTION_EVALUATE_NOW),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        return NotificationCompat.Builder(context, CHANNEL_MONITOR)
-            .setSmallIcon(R.drawable.ic_simshift_notif)
-            .setContentTitle(title)
-            .setContentText(subtitle)
-            .setOngoing(true)
-            .setSilent(true)
-            .setContentIntent(openAppIntent)
-            .addAction(0, "Verificar ahora", checkNowIntent)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .build()
     }
 
     fun showSwitchSuccessNotification(
         context: Context,
         toSim: SimSlotInfo,
         contextLabel: String,
-        triggerSource: String,
-        engineUsed: String
+        reason: String
     ) {
         if (!canPostNotifications(context)) return
         ensureChannels(context)
@@ -110,8 +74,8 @@ object SimShiftNotifications {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val title = "Datos móviles → ${toSim.shortTitle}"
-        val body = "$contextLabel • $triggerSource (vía $engineUsed)"
+        val title = "Red móvil → ${toSim.shortTitle}"
+        val body = reason.ifBlank { contextLabel }
 
         val notif = NotificationCompat.Builder(context, CHANNEL_SWITCHES)
             .setSmallIcon(R.drawable.ic_simshift_notif)
@@ -119,6 +83,7 @@ object SimShiftNotifications {
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setAutoCancel(true)
+            .setOnlyAlertOnce(false)
             .setContentIntent(openAppIntent)
             .build()
 
@@ -155,7 +120,7 @@ object SimShiftNotifications {
 
         val notif = NotificationCompat.Builder(context, CHANNEL_ALERTS)
             .setSmallIcon(R.drawable.ic_simshift_notif)
-            .setContentTitle("Cambiar datos → ${toSim.shortTitle}")
+            .setContentTitle("Cambiar red → ${toSim.shortTitle}")
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setAutoCancel(true)
@@ -182,12 +147,7 @@ object SimShiftNotifications {
         val notif = NotificationCompat.Builder(context, CHANNEL_ALERTS)
             .setSmallIcon(R.drawable.ic_simshift_notif)
             .setContentTitle("Shizuku está detenido")
-            .setContentText("Si reiniciaste el Samsung, inicia Shizuku vía Depuración inalámbrica para mantener cambios silenciosos.")
-            .setStyle(
-                NotificationCompat.BigTextStyle().bigText(
-                    "Si reiniciaste tu Samsung, abre Shizuku y pulsa «Iniciar vía depuración inalámbrica» para reactivar el cambio silencioso con pantalla apagada."
-                )
-            )
+            .setContentText("Abre Shizuku-Next para reactivar el cambio automático de red.")
             .setAutoCancel(true)
             .setContentIntent(openAppIntent)
             .setPriority(NotificationCompat.PRIORITY_HIGH)

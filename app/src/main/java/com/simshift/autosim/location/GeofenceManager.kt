@@ -152,7 +152,7 @@ class GeofenceManager(private val context: Context) {
     suspend fun reverseGeocodeLabel(lat: Double, lon: Double): String = withContext(Dispatchers.IO) {
         if (!Geocoder.isPresent()) return@withContext ""
         return@withContext try {
-            val geocoder = Geocoder(context, Locale("es", "MX"))
+            val geocoder = Geocoder(context, Locale.forLanguageTag("es-MX"))
             @Suppress("DEPRECATION")
             val results = geocoder.getFromLocation(lat, lon, 1).orEmpty()
             val addr = results.firstOrNull() ?: return@withContext ""
@@ -163,6 +163,19 @@ class GeofenceManager(private val context: Context) {
             ).distinct().joinToString(", ").ifBlank { addr.getAddressLine(0).orEmpty() }
         } catch (_: Exception) {
             ""
+        }
+    }
+
+    suspend fun forwardGeocode(query: String): Pair<Double, Double>? = withContext(Dispatchers.IO) {
+        if (query.isBlank() || !Geocoder.isPresent()) return@withContext null
+        return@withContext try {
+            val geocoder = Geocoder(context, Locale.forLanguageTag("es-MX"))
+            @Suppress("DEPRECATION")
+            val results = geocoder.getFromLocationName(query, 1).orEmpty()
+            val first = results.firstOrNull() ?: return@withContext null
+            first.latitude to first.longitude
+        } catch (_: Exception) {
+            null
         }
     }
 

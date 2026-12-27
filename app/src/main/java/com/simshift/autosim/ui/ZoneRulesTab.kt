@@ -79,6 +79,8 @@ fun ZoneRulesTab(
     onSelectZoneId: (String) -> Unit,
     capturingZoneId: String?,
     onCaptureLocationForZone: (String) -> Unit,
+    onOpenMapPickerForZone: (ZoneRule) -> Unit,
+    onOpenGoogleMapsForZone: (ZoneRule) -> Unit,
     onUpdateConfig: ((SimShiftConfig) -> SimShiftConfig) -> Unit,
     onScanWifi: () -> Unit,
     onShowMessage: (String) -> Unit
@@ -200,6 +202,8 @@ fun ZoneRulesTab(
                         }
                     },
                     onCaptureCurrentLocation = { onCaptureLocationForZone(activeZone.id) },
+                    onOpenMapPicker = { onOpenMapPickerForZone(activeZone) },
+                    onOpenGoogleMaps = { onOpenGoogleMapsForZone(activeZone) },
                     onScanWifi = onScanWifi,
                     onShowMessage = onShowMessage
                 )
@@ -345,6 +349,8 @@ private fun ZoneEditorSection(
     onMoveDown: () -> Unit,
     onDeleteZone: () -> Unit,
     onCaptureCurrentLocation: () -> Unit,
+    onOpenMapPicker: () -> Unit,
+    onOpenGoogleMaps: () -> Unit,
     onScanWifi: () -> Unit,
     onShowMessage: (String) -> Unit
 ) {
@@ -358,6 +364,7 @@ private fun ZoneEditorSection(
             }
         )
     }
+    var showManualCoords by remember(zone.id) { mutableStateOf(false) }
     var wifiInput by remember(zone.id) { mutableStateOf("") }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -435,10 +442,10 @@ private fun ZoneEditorSection(
             }
         }
 
-        // Card B: GPS Geofence for this area
+        // Card B: Visual Map & GPS Geofence for this area
         SectionCard(
-            title = "Ubicación GPS de ${zone.name.ifBlank { "este lugar" }}",
-            subtitle = "Fija las coordenadas y el radio propio de esta área.",
+            title = "Ubicación de ${zone.name.ifBlank { "este lugar" }}",
+            subtitle = "Elige el punto directo en el mapa, usa tu GPS actual o comparte un pin desde Google Maps.",
             icon = Icons.Rounded.LocationOn
         ) {
             Row(
@@ -453,65 +460,122 @@ private fun ZoneEditorSection(
                 )
             }
 
+            // Primary action: Interactive Map Picker (zero manual coordinates!)
             Button(
-                onClick = onCaptureCurrentLocation,
-                enabled = !isCapturingLocation,
+                onClick = onOpenMapPicker,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                if (isCapturingLocation) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text("Obteniendo ubicación GPS…")
-                } else {
-                    Icon(Icons.Rounded.MyLocation, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Usar mi ubicación actual aquí")
-                }
-            }
-
-            if (zone.addressLabel.isNotBlank()) {
-                Text(
-                    text = "Ubicación guardada: ${zone.addressLabel}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
+                Icon(Icons.Rounded.LocationOn, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Elegir punto en el mapa")
             }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedTextField(
-                    value = coordInput,
-                    onValueChange = { coordInput = it },
-                    label = { Text("Coordenadas o enlace Google Maps") },
-                    placeholder = { Text("19.3542, -99.2118") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
                 OutlinedButton(
-                    onClick = {
-                        val parsed = CoordinateParser.parse(coordInput)
-                        if (parsed == null) {
-                            onShowMessage("Formato inválido. Pega lat, lon o un enlace de Google Maps.")
-                        } else {
-                            onUpdateZone {
-                                it.copy(
-                                    latitude = parsed.first,
-                                    longitude = parsed.second,
-                                    geofenceEnabled = true
-                                )
-                            }
-                            onShowMessage("Coordenadas guardadas para «${zone.name}».")
-                        }
-                    }
+                    onClick = onCaptureCurrentLocation,
+                    enabled = !isCapturingLocation,
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Text("Fijar")
+                    if (isCapturingLocation) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(15.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("GPS…", maxLines = 1)
+                    } else {
+                        Icon(Icons.Rounded.MyLocation, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Mi ubicación", maxLines = 1)
+                    }
+                }
+                OutlinedButton(
+                    onClick = onOpenGoogleMaps,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Abrir Google Maps", maxLines = 1)
+                }
+            }
+
+            Text(
+                text = "Tip: en Google Maps puedes dejar presionado cualquier punto y tocar «Compartir → SimShift».",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (zone.hasCoordinates) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = zone.addressLabel.ifBlank { "Punto guardado en el mapa" },
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = String.format(
+                                Locale.US,
+                                "%.5f, %.5f • Radio %d m",
+                                zone.latitude,
+                                zone.longitude,
+                                zone.radiusMeters.roundToInt()
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            TextButton(
+                onClick = { showManualCoords = !showManualCoords }
+            ) {
+                Text(if (showManualCoords) "Ocultar coordenadas manuales" else "Pegar coordenadas o enlace manualmente")
+            }
+
+            if (showManualCoords) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = coordInput,
+                        onValueChange = { coordInput = it },
+                        label = { Text("Coordenadas o enlace Google Maps") },
+                        placeholder = { Text("19.3542, -99.2118") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val parsed = CoordinateParser.parse(coordInput)
+                            if (parsed == null) {
+                                onShowMessage("Formato inválido. Pega lat, lon o un enlace de Google Maps.")
+                            } else {
+                                onUpdateZone {
+                                    it.copy(
+                                        latitude = parsed.first,
+                                        longitude = parsed.second,
+                                        geofenceEnabled = true
+                                    )
+                                }
+                                onShowMessage("Coordenadas guardadas para «${zone.name}».")
+                            }
+                        }
+                    ) {
+                        Text("Fijar")
+                    }
                 }
             }
 

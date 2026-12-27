@@ -85,6 +85,12 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
+data class SharedMapLocation(
+    val latitude: Double,
+    val longitude: Double,
+    val addressLabel: String
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SimShiftScreen(
@@ -92,10 +98,16 @@ fun SimShiftScreen(
     runtimeFlow: StateFlow<LiveRuntimeState>,
     historyFlow: StateFlow<List<SwitchLogEntry>>,
     capturingZoneId: String?,
+    pendingSharedLocation: SharedMapLocation?,
+    onDismissSharedLocation: () -> Unit,
     onUpdateConfig: ((SimShiftConfig) -> SimShiftConfig) -> Unit,
     onManualSwitchSubId: (Int, String, Int?) -> Unit,
     onResumeAutomatic: () -> Unit,
     onCaptureLocationForZone: (String) -> Unit,
+    onOpenGoogleMaps: (Double?, Double?) -> Unit,
+    onSearchPlace: suspend (String) -> Pair<Double, Double>?,
+    onReverseGeocode: suspend (Double, Double) -> String,
+    onFetchMyLocation: suspend () -> Pair<Double, Double>?,
     onEvaluateNow: () -> Unit,
     onScanWifi: () -> Unit,
     onRequestCorePermissions: () -> Unit,
@@ -116,6 +128,7 @@ fun SimShiftScreen(
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var selectedZoneId by rememberSaveable { mutableStateOf(config.zones.firstOrNull()?.id) }
+    var mapPickerZone by remember { mutableStateOf<ZoneRule?>(null) }
     var showAboutSheet by remember { mutableStateOf(false) }
     var showShizukuGuide by remember { mutableStateOf(false) }
 
@@ -267,6 +280,10 @@ fun SimShiftScreen(
                     onSelectZoneId = { selectedZoneId = it },
                     capturingZoneId = capturingZoneId,
                     onCaptureLocationForZone = onCaptureLocationForZone,
+                    onOpenMapPickerForZone = { zone -> mapPickerZone = zone },
+                    onOpenGoogleMapsForZone = { zone ->
+                        onOpenGoogleMaps(zone.latitude, zone.longitude)
+                    },
                     onUpdateConfig = onUpdateConfig,
                     onScanWifi = {
                         onScanWifi()
@@ -290,6 +307,134 @@ fun SimShiftScreen(
                 )
             }
         }
+    }
+
+    val activePicker = mapPickerZone
+    if (activePicker != null) {
+        MapPickerDialog(
+            zoneName = activePicker.name,
+            initialLat = activePicker.latitude,
+            initialLon = activePicker.longitude,
+            radiusMeters = activePicker.radiusMeters,
+            onSearchPlace = onSearchPlace,
+            onReverseGeocode = onReverseGeocode,
+            onFetchMyLocation = onFetchMyLocation,
+            onConfirm = { lat, lon, addr ->
+                onUpdateConfig { cfg ->
+                    cfg.copy(
+                        zones = cfg.zones.map { z ->
+                            if (z.id == activePicker.id) {
+                                z.copy(
+                                    latitude = lat,
+                                    longitude = lon,
+                                    addressLabel = addr,
+                                    geofenceEnabled = true
+                                )
+                            } else {
+                                z
+                            }
+                        }
+                    )
+                }
+                mapPickerZone = null
+                onEvaluateNow()
+                showMessage("Ubicación guardada en «${activePicker.name}».")
+            },
+            onDismiss = { mapPickerZone = null }
+        )
+    }
+
+    if (pendingSharedLocation != null) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = onDismissSharedLocation,
+            title = { Text("Ubicación recibida de Maps") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = pendingSharedLocation.addressLabel.ifBlank {
+                            String.format(
+                                Locale.US,
+                                "%.5f, %.5f",
+                                pendingSharedLocation.latitude,
+                                pendingSharedLocation.longitude
+                            )
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "¿En qué lugar quieres guardar este punto?",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    config.zones.forEach { zone ->
+                        OutlinedButton(
+                            onClick = {
+                                onUpdateConfig { cfg ->
+                                    cfg.copy(
+                                        zones = cfg.zones.map { z ->
+                                            if (z.id == zone.id) {
+                                                z.copy(
+                                                    latitude = pendingSharedLocation.latitude,
+                                                    longitude = pendingSharedLocation.longitude,
+                                                    addressLabel = pendingSharedLocation.addressLabel,
+                                                    geofenceEnabled = true
+                                                )
+                                            } else {
+                                                z
+                                            }
+                                        }
+                                    )
+                                }
+                                selectedZoneId = zone.id
+                                selectedTab = 1
+                                onDismissSharedLocation()
+                                onEvaluateNow()
+                                showMessage("Punto guardado en «${zone.name}».")
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Guardar en: ${zone.name}")
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            val defaultPhysical = runtime.activeSims.firstOrNull { !it.isEmbedded }?.subscriptionId
+                                ?: runtime.activeSims.firstOrNull()?.subscriptionId
+                                ?: -1
+                            val shortTitle = pendingSharedLocation.addressLabel
+                                .substringBefore(",")
+                                .trim()
+                                .ifBlank { "Lugar ${config.zones.size + 1}" }
+                            val newZone = ZoneRule(
+                                id = UUID.randomUUID().toString(),
+                                name = shortTitle,
+                                enabled = true,
+                                targetSimSubId = defaultPhysical,
+                                addressLabel = pendingSharedLocation.addressLabel,
+                                latitude = pendingSharedLocation.latitude,
+                                longitude = pendingSharedLocation.longitude,
+                                radiusMeters = 200f,
+                                geofenceEnabled = true
+                            )
+                            onUpdateConfig { cfg -> cfg.copy(zones = cfg.zones + newZone) }
+                            selectedZoneId = newZone.id
+                            selectedTab = 1
+                            onDismissSharedLocation()
+                            onEvaluateNow()
+                            showMessage("Nuevo lugar «$shortTitle» creado desde Google Maps.")
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("+ Crear nuevo lugar aquí")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = onDismissSharedLocation) {
+                    Text("Cancelar")
+                }
+            }
+        )
     }
 
     if (showAboutSheet) {

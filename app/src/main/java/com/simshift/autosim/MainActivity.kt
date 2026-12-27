@@ -1,6 +1,7 @@
 package com.simshift.autosim
 
 import android.Manifest
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
@@ -12,8 +13,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
+import com.simshift.autosim.domain.CoordinateParser
 import com.simshift.autosim.switcher.ShizukuSimSwitcher
 import com.simshift.autosim.switcher.SimSettingsOpener
+import com.simshift.autosim.ui.SharedMapLocation
 import com.simshift.autosim.ui.SimShiftScreen
 import com.simshift.autosim.ui.theme.SimShiftTheme
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +26,7 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
 
     private var capturingZoneId by mutableStateOf<String?>(null)
+    private var pendingSharedLocation by mutableStateOf<SharedMapLocation?>(null)
 
     private val corePermissionsLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -44,6 +48,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
+        handleIncomingMapsIntent(intent)
+
         val app = SimShiftApp.instance
 
         setContent {
@@ -53,6 +59,8 @@ class MainActivity : ComponentActivity() {
                     runtimeFlow = app.runtimeState.state,
                     historyFlow = app.repository.history,
                     capturingZoneId = capturingZoneId,
+                    pendingSharedLocation = pendingSharedLocation,
+                    onDismissSharedLocation = { pendingSharedLocation = null },
                     onUpdateConfig = { transform ->
                         app.repository.updateConfig(transform)
                         app.syncAutomationServices()
@@ -71,6 +79,22 @@ class MainActivity : ComponentActivity() {
                     },
                     onResumeAutomatic = { app.clearManualOverrideAndReevaluate() },
                     onCaptureLocationForZone = { zoneId -> captureLocationForZone(zoneId) },
+                    onOpenGoogleMaps = { lat, lon ->
+                        SimSettingsOpener.openGoogleMaps(this, lat, lon)
+                        Toast.makeText(
+                            this,
+                            "Mantén presionado el punto en Google Maps y elige «Compartir → SimShift».",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    },
+                    onSearchPlace = { query -> app.geofenceManager.forwardGeocode(query) },
+                    onReverseGeocode = { lat, lon -> app.geofenceManager.reverseGeocodeLabel(lat, lon) },
+                    onFetchMyLocation = {
+                        val snap = withContext(Dispatchers.IO) {
+                            app.geofenceManager.fetchFreshLocation(highAccuracy = true)
+                        }
+                        snap?.let { it.latitude to it.longitude }
+                    },
                     onEvaluateNow = {
                         lifecycleScope.launch {
                             app.evaluateAndSwitchIfNeeded(
@@ -156,9 +180,46 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIncomingMapsIntent(intent)
+    }
+
     override fun onResume() {
         super.onResume()
         SimShiftApp.instance.refreshHealthAndSims()
+    }
+
+    private fun handleIncomingMapsIntent(intent: Intent?) {
+        if (intent == null) return
+        val raw = when (intent.action) {
+            Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
+            Intent.ACTION_VIEW -> intent.dataString
+            else -> null
+        } ?: return
+        if (raw.isBlank()) return
+
+        val app = SimShiftApp.instance
+        lifecycleScope.launch {
+            Toast.makeText(this@MainActivity, "Leyendo ubicación de Google Maps…", Toast.LENGTH_SHORT).show()
+            val resolved = CoordinateParser.resolveFromTextOrLink(raw) { addressQuery ->
+                app.geofenceManager.forwardGeocode(addressQuery)
+            }
+            if (resolved == null) {
+                Toast.makeText(
+                    this@MainActivity,
+                    "No se pudo leer el punto de Maps. Usa «Elegir punto en el mapa» dentro de SimShift.",
+                    Toast.LENGTH_LONG
+                ).show()
+            } else {
+                val label = app.geofenceManager.reverseGeocodeLabel(resolved.first, resolved.second)
+                pendingSharedLocation = SharedMapLocation(
+                    latitude = resolved.first,
+                    longitude = resolved.second,
+                    addressLabel = label
+                )
+            }
+        }
     }
 
     private fun requestCorePermissions() {

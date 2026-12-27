@@ -10,8 +10,8 @@ import com.simshift.autosim.domain.LocationSnapshot
 import com.simshift.autosim.domain.ManualOverrideMode
 import com.simshift.autosim.domain.TransitionDebouncer
 import com.simshift.autosim.domain.ZoneDecisionEngine
+import com.simshift.autosim.location.BackgroundScheduler
 import com.simshift.autosim.location.GeofenceManager
-import com.simshift.autosim.location.SimShiftMonitorService
 import com.simshift.autosim.location.SimShiftNotifications
 import com.simshift.autosim.location.WifiInspector
 import com.simshift.autosim.switcher.HybridSimSwitchCoordinator
@@ -63,9 +63,6 @@ class SimShiftApp : Application() {
 
     private val binderDeadListener = Shizuku.OnBinderDeadListener {
         refreshHealthAndSims()
-        if (repository.config.value.masterEnabled && repository.config.value.notifyIfShizukuStopped) {
-            SimShiftNotifications.showShizukuStoppedAlert(this)
-        }
     }
 
     private val shizukuPermissionListener = Shizuku.OnRequestPermissionResultListener { _, _ ->
@@ -76,6 +73,7 @@ class SimShiftApp : Application() {
         super.onCreate()
         instance = this
 
+        // Removes any leftover persistent monitor notification from older versions
         SimShiftNotifications.ensureChannels(this)
         repository = SimShiftRepository(this)
         simInspector = SimInspector(this)
@@ -136,6 +134,9 @@ class SimShiftApp : Application() {
             ) == 0L
         }.getOrDefault(false)
 
+        val config = repository.config.value
+        val silentBgActive = config.masterEnabled && config.hasAnyConfiguredTrigger()
+
         return EngineHealthState(
             shizukuStatus = ShizukuSimSwitcher.getStatus(this),
             shizukuUid = ShizukuSimSwitcher.getUidOrMinusOne(),
@@ -147,7 +148,7 @@ class SimShiftApp : Application() {
             hasBackgroundLocation = geofenceManager.hasBackgroundLocation(),
             hasNotificationsPermission = SimShiftNotifications.canPostNotifications(this),
             ignoringBatteryOptimizations = ignoringBattery,
-            monitorServiceRunning = SimShiftMonitorService.isRunning
+            monitorServiceRunning = silentBgActive
         )
     }
 
@@ -155,14 +156,10 @@ class SimShiftApp : Application() {
         val config = repository.config.value
         if (config.masterEnabled && config.hasAnyConfiguredTrigger()) {
             geofenceManager.syncGeofence(config)
-            if (geofenceManager.hasFineLocation()) {
-                SimShiftMonitorService.start(this)
-            }
+            BackgroundScheduler.scheduleNext(this, config, fastDebouncePoll = false)
         } else {
             geofenceManager.removeGeofence()
-            if (!config.masterEnabled) {
-                SimShiftMonitorService.stop(this)
-            }
+            BackgroundScheduler.cancel(this)
         }
     }
 
@@ -232,6 +229,11 @@ class SimShiftApp : Application() {
             )
         }
 
+        // If a debounce timer just started, arm a faster silent alarm to confirm exit/enter cleanly
+        if (debounce.pendingTargetSubId > 0) {
+            BackgroundScheduler.scheduleNext(this, latestConfig, fastDebouncePoll = true)
+        }
+
         if (!debounce.readyToSwitch) {
             return@withLock null
         }
@@ -239,7 +241,7 @@ class SimShiftApp : Application() {
         return@withLock switchCoordinator.requestSwitch(
             targetSubId = evaluation.targetSubId,
             contextLabel = evaluation.contextLabel,
-            triggerSource = "$triggerSource • ${evaluation.reason}"
+            triggerSource = evaluation.reason
         )
     }
 

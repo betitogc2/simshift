@@ -81,8 +81,8 @@ class HybridSimSwitchCoordinator(
             }
         }
 
-        // 2. Fallback: Actionable Notification with 1-tap Samsung SIM Manager shortcut
-        if (config.enginePreference == SwitchEnginePreference.HYBRID_AUTO) {
+        // 2. Fallback: Actionable Notification only when user explicitly enabled Shizuku-stopped alerts
+        if (config.enginePreference == SwitchEnginePreference.HYBRID_AUTO && config.notifyIfShizukuStopped) {
             SimShiftNotifications.showManualActionNotification(context, toSim, contextLabel, failureReason)
         }
         recordLogOnly(
@@ -90,14 +90,14 @@ class HybridSimSwitchCoordinator(
             toSim = toSim,
             contextLabel = contextLabel,
             triggerSource = triggerSource,
-            engineUsed = "Notificación rápida",
+            engineUsed = "Sin cambio (Shizuku inactivo)",
             success = false,
-            detail = "$failureReason • Se envió aviso con acceso directo al Administrador de SIM."
+            detail = failureReason
         )
         onStateChanged()
         SwitchOutcome(
             success = false,
-            engineUsed = "Notificación rápida",
+            engineUsed = "Shizuku inactivo",
             detail = failureReason
         )
     }
@@ -117,11 +117,8 @@ class HybridSimSwitchCoordinator(
                 context = context,
                 toSim = toSim,
                 contextLabel = contextLabel,
-                triggerSource = triggerSource,
-                engineUsed = engineUsed
+                reason = triggerSource
             )
-        } else if (!success) {
-            SimShiftNotifications.showManualActionNotification(context, toSim, contextLabel, detail)
         }
         SimShiftTileService.requestTileRefresh(context)
         onStateChanged()

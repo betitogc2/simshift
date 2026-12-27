@@ -5,7 +5,11 @@
 -dontwarn org.lsposed.hiddenapibypass.**
 -dontwarn rikka.shizuku.**
 
-# Keep SimShift accessibility service, receivers, and tile service
+# Keep SimShift receivers, switchers, tile service, and WebView JS bridge
 -keep class com.simshift.autosim.switcher.** { *; }
 -keep class com.simshift.autosim.location.** { *; }
 -keep class com.simshift.autosim.tile.** { *; }
+-keepattributes *Annotation*
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}

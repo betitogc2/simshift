@@ -4,8 +4,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.simshift.autosim.SimShiftApp
-import com.simshift.autosim.domain.ShizukuStatus
-import com.simshift.autosim.switcher.ShizukuSimSwitcher
 
 class BootReceiver : BroadcastReceiver() {
 
@@ -17,14 +15,9 @@ class BootReceiver : BroadcastReceiver() {
         ) {
             val app = SimShiftApp.instance
             val config = app.repository.config.value
-            if (config.masterEnabled) {
+            if (config.masterEnabled && config.hasAnyConfiguredTrigger()) {
                 app.geofenceManager.syncGeofence(config)
-                SimShiftMonitorService.start(context)
-                if (config.notifyIfShizukuStopped &&
-                    ShizukuSimSwitcher.getStatus(context) == ShizukuStatus.NOT_RUNNING
-                ) {
-                    SimShiftNotifications.showShizukuStoppedAlert(context)
-                }
+                BackgroundScheduler.scheduleNext(context, config, fastDebouncePoll = false)
             }
         }
     }

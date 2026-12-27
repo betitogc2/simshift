@@ -83,8 +83,8 @@ fun HistoryDiagnosticsTab(
                         if (runtime.health.shizukuUid >= 0) " (UID ${runtime.health.shizukuUid})" else ""
                 )
                 DiagnosticRow(
-                    "Servicio de monitoreo",
-                    if (runtime.health.monitorServiceRunning) "En ejecución" else "Detenido"
+                    "Monitoreo silencioso",
+                    if (runtime.health.monitorServiceRunning) "Activo (sin notificación fija)" else "Inactivo"
                 )
                 val locText = runtime.lastLocation?.let { loc ->
                     String.format(Locale.US, "%.5f, %.5f (±%.0fm)", loc.latitude, loc.longitude, loc.accuracyMeters)

@@ -46,8 +46,8 @@ import com.simshift.autosim.domain.EngineHealthState
 import com.simshift.autosim.domain.ShizukuStatus
 import com.simshift.autosim.ui.theme.AppTheme
 
-const val SIMSHIFT_VERSION_LABEL = "v1.1.2"
-const val SIMSHIFT_RELEASE_DATE = "26 dic 2026"
+const val SIMSHIFT_VERSION_LABEL = "v1.2.0"
+const val SIMSHIFT_RELEASE_DATE = "27 dic 2026"
 
 private data class ChangelogRelease(
     val version: String,
@@ -59,6 +59,15 @@ private val SimShiftChangelog = listOf(
     ChangelogRelease(
         version = SIMSHIFT_VERSION_LABEL,
         date = SIMSHIFT_RELEASE_DATE,
+        highlights = listOf(
+            "Selector visual de mapa interactivo dentro de SimShift: busca cualquier lugar/dirección, toca o arrastra el pin y visualiza el círculo real del radio de tu zona sin escribir coordenadas.",
+            "Integración directa con Google Maps: abre Maps o comparte cualquier pin (Compartir → SimShift), con resolución automática de enlaces cortos maps.app.goo.gl.",
+            "Notificaciones limpias: se eliminó por completo la notificación fija de monitoreo; ahora SimShift trabaja en silencio (geocercas hardware + AlarmManager) y solo avisa cuando cambia de red móvil."
+        )
+    ),
+    ChangelogRelease(
+        version = "v1.1.2",
+        date = "26 dic 2026",
         highlights = listOf(
             "Corrección del botón «Autorizar» de Shizuku: ahora detecta correctamente cuando la app de Shizuku no está instalada (aunque quede un proceso residual en RAM) y abre directamente la descarga de Shizuku-Next o la app de Shizuku con aviso claro.",
             "Botones «Instalar Shizuku-Next» y «Opciones / Guía Shizuku» siempre visibles directamente en la tarjeta de Motores y permisos de Inicio.",
