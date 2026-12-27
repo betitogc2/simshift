@@ -22,8 +22,8 @@ android {
         applicationId = "com.simshift.autosim"
         minSdk = 29
         targetSdk = 36
-        versionCode = 7
-        versionName = "1.2.1"
+        versionCode = 8
+        versionName = "1.2.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

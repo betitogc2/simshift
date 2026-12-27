@@ -2,7 +2,11 @@ package com.simshift.autosim.ui
 
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.GradientDrawable
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,12 +14,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -26,18 +30,15 @@ import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -53,13 +54,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 import org.osmdroid.config.Configuration
 import org.osmdroid.events.MapEventsReceiver
 import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
-import org.osmdroid.tileprovider.tilesource.XYTileSource
+import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.util.MapTileIndex
 import org.osmdroid.views.MapView
@@ -68,20 +67,6 @@ import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polygon
 import java.io.File
 import java.util.Locale
-
-private val CartoVoyagerTiles: OnlineTileSourceBase = XYTileSource(
-    "CartoVoyager",
-    1,
-    19,
-    256,
-    ".png",
-    arrayOf(
-        "https://a.basemaps.cartocdn.com/rastertiles/voyager/",
-        "https://b.basemaps.cartocdn.com/rastertiles/voyager/",
-        "https://c.basemaps.cartocdn.com/rastertiles/voyager/"
-    ),
-    "© OpenStreetMap • CARTO"
-)
 
 private val EsriSatelliteTiles: OnlineTileSourceBase = object : OnlineTileSourceBase(
     "EsriWorldImagery",
@@ -100,11 +85,10 @@ private val EsriSatelliteTiles: OnlineTileSourceBase = object : OnlineTileSource
 }
 
 /**
- * Native Android osmdroid MapView pin picker (zero WebView, zero external JS CDNs).
- * Supports tap-to-place pin, smooth pinch/pan, live geofence radius circle,
- * Street/Satellite toggle, Android Geocoder place search, and proper edge-to-edge bar padding.
+ * Full-screen in-window native osmdroid MapView pin picker (rendered directly in MainActivity window
+ * so Android 15/16 statusBarsPadding() and navigationBarsPadding() always protect top and bottom bars).
+ * Uses OpenStreetMap MAPNIK (no API key) for streets + Esri World Imagery for Satellite view.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MapPickerDialog(
     zoneName: String,
@@ -117,14 +101,16 @@ fun MapPickerDialog(
     onConfirm: (lat: Double, lon: Double, addressLabel: String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    BackHandler(onBack = onDismiss)
+
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    // Initialize osmdroid cache & custom User-Agent once so tile servers always accept requests
+    // Initialize osmdroid with custom User-Agent and clean cache folder for v1.2.2+
     remember {
         val osmdroidCfg = Configuration.getInstance()
-        osmdroidCfg.userAgentValue = "SimShift/1.2.1 (Android; ${context.packageName})"
-        val cacheBase = File(context.cacheDir, "osmdroid")
+        osmdroidCfg.userAgentValue = "SimShift/1.2.2 (Android; ${context.packageName})"
+        val cacheBase = File(context.cacheDir, "osmdroid_osm")
         cacheBase.mkdirs()
         osmdroidCfg.osmdroidBasePath = cacheBase
         osmdroidCfg.osmdroidTileCache = File(cacheBase, "tiles").apply { mkdirs() }
@@ -142,7 +128,7 @@ fun MapPickerDialog(
 
     val mapView = remember {
         MapView(context).apply {
-            setTileSource(CartoVoyagerTiles)
+            setTileSource(TileSourceFactory.MAPNIK)
             setMultiTouchControls(true)
             isTilesScaledToDpi = true
             controller.setZoom(16.5)
@@ -179,7 +165,6 @@ fun MapPickerDialog(
         mapView.invalidate()
     }
 
-    // Attach tap listener, circle, and marker once
     DisposableEffect(mapView) {
         val tapOverlay = MapEventsOverlay(object : MapEventsReceiver {
             override fun singleTapConfirmedHelper(p: GeoPoint?): Boolean {
@@ -215,11 +200,10 @@ fun MapPickerDialog(
     }
 
     LaunchedEffect(useSatellite) {
-        mapView.setTileSource(if (useSatellite) EsriSatelliteTiles else CartoVoyagerTiles)
+        mapView.setTileSource(if (useSatellite) EsriSatelliteTiles else TileSourceFactory.MAPNIK)
         mapView.invalidate()
     }
 
-    // Auto-center on current GPS once if the zone had no coordinates yet
     LaunchedEffect(Unit) {
         if (initialLat == null || initialLon == null) {
             isLocating = true
@@ -255,28 +239,40 @@ fun MapPickerDialog(
         }
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            ),
+        color = MaterialTheme.colorScheme.background
     ) {
-        Scaffold(
-            containerColor = MaterialTheme.colorScheme.background,
-            topBar = {
-                TopAppBar(
-                    modifier = Modifier.statusBarsPadding(),
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                    ),
-                    navigationIcon = {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
+        ) {
+            // Header bar
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         IconButton(onClick = onDismiss) {
                             Icon(Icons.Rounded.Close, contentDescription = "Cerrar")
                         }
-                    },
-                    title = {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Elegir punto: ${zoneName.ifBlank { "Lugar" }}",
                                 style = MaterialTheme.typography.titleMedium
@@ -288,61 +284,12 @@ fun MapPickerDialog(
                             )
                         }
                     }
-                )
-            },
-            bottomBar = {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
+
+                    // Search bar
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .navigationBarsPadding()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = resolvedAddress.ifBlank {
-                                String.format(Locale.US, "%.5f, %.5f", pickedLat, pickedLon)
-                            },
-                            style = MaterialTheme.typography.titleSmall,
-                            maxLines = 2
-                        )
-                        Text(
-                            text = String.format(
-                                Locale.US,
-                                "Lat %.5f • Lon %.5f • Radio %d m",
-                                pickedLat,
-                                pickedLon,
-                                radiusMeters.toInt()
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Button(
-                            onClick = { onConfirm(pickedLat, pickedLon, resolvedAddress) },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Guardar esta ubicación")
-                        }
-                    }
-                }
-            }
-        ) { innerPadding ->
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-            ) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         OutlinedTextField(
@@ -374,55 +321,101 @@ fun MapPickerDialog(
                             )
                         }
                     }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
+            }
 
-                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    AndroidView(
-                        factory = { mapView },
-                        modifier = Modifier.fillMaxSize()
-                    )
+            // Native MapView area
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                AndroidView(
+                    factory = { mapView },
+                    modifier = Modifier.fillMaxSize()
+                )
 
-                    // Street / Satellite toggle + GPS recenter FABs
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(16.dp),
-                        horizontalAlignment = Alignment.End,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(16.dp),
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SmallFloatingActionButton(
+                        onClick = { useSatellite = !useSatellite },
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurface
                     ) {
-                        SmallFloatingActionButton(
-                            onClick = { useSatellite = !useSatellite },
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            contentColor = MaterialTheme.colorScheme.onSurface
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Layers,
-                                contentDescription = if (useSatellite) "Vista calles" else "Vista satélite"
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.Layers,
+                            contentDescription = if (useSatellite) "Vista calles" else "Vista satélite"
+                        )
+                    }
 
-                        FloatingActionButton(
-                            onClick = {
-                                scope.launch {
-                                    isLocating = true
-                                    val gps = onFetchMyLocation()
-                                    isLocating = false
-                                    if (gps != null) {
-                                        pickedLat = gps.first
-                                        pickedLon = gps.second
-                                        updatePinOnMap(gps.first, gps.second, animateToCenter = true)
-                                    }
+                    FloatingActionButton(
+                        onClick = {
+                            scope.launch {
+                                isLocating = true
+                                val gps = onFetchMyLocation()
+                                isLocating = false
+                                if (gps != null) {
+                                    pickedLat = gps.first
+                                    pickedLon = gps.second
+                                    updatePinOnMap(gps.first, gps.second, animateToCenter = true)
                                 }
-                            },
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        ) {
-                            if (isLocating) {
-                                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                            } else {
-                                Icon(Icons.Rounded.MyLocation, contentDescription = "Mi ubicación")
                             }
+                        },
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    ) {
+                        if (isLocating) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Rounded.MyLocation, contentDescription = "Mi ubicación")
                         }
+                    }
+                }
+            }
+
+            // Bottom confirm card (guaranteed above Samsung gesture bar)
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = resolvedAddress.ifBlank {
+                            String.format(Locale.US, "%.5f, %.5f", pickedLat, pickedLon)
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 2
+                    )
+                    Text(
+                        text = String.format(
+                            Locale.US,
+                            "Lat %.5f • Lon %.5f • Radio %d m",
+                            pickedLat,
+                            pickedLon,
+                            radiusMeters.toInt()
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        onClick = { onConfirm(pickedLat, pickedLon, resolvedAddress) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Guardar esta ubicación")
                     }
                 }
             }
