@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.BatteryAlert
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.PauseCircle
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SimCard
@@ -72,6 +74,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.simshift.autosim.appmonitor.InstalledAppInfo
 import com.simshift.autosim.domain.LiveRuntimeState
 import com.simshift.autosim.domain.ShizukuStatus
 import com.simshift.autosim.domain.SimShiftConfig
@@ -101,6 +104,7 @@ fun SimShiftScreen(
     capturingZoneId: String?,
     pendingSharedLocation: SharedMapLocation?,
     onDismissSharedLocation: () -> Unit,
+    onSetMasterEnabled: (Boolean) -> Unit,
     onUpdateConfig: ((SimShiftConfig) -> SimShiftConfig) -> Unit,
     onManualSwitchSubId: (Int, String, Int?) -> Unit,
     onResumeAutomatic: () -> Unit,
@@ -121,6 +125,11 @@ fun SimShiftScreen(
     onOptimizeSamsungStability: () -> Unit,
     onOpenBatterySettings: () -> Unit,
     onOpenSimManager: () -> Unit,
+    onAddQuickTile: () -> Unit,
+    onGrantUsageStatsViaShizuku: () -> Unit,
+    onOpenUsageAccessSettings: () -> Unit,
+    onOpenAppMonitorChannelSettings: () -> Unit,
+    onLoadInstalledApps: suspend () -> List<InstalledAppInfo>,
     onClearHistory: () -> Unit
 ) {
     val config by configFlow.collectAsState()
@@ -187,7 +196,7 @@ fun SimShiftScreen(
                     Switch(
                         checked = config.masterEnabled,
                         onCheckedChange = { enabled ->
-                            onUpdateConfig { it.copy(masterEnabled = enabled) }
+                            onSetMasterEnabled(enabled)
                             showMessage(
                                 if (enabled) "Automatización SimShift activada."
                                 else "Automatización pausada."
@@ -217,11 +226,17 @@ fun SimShiftScreen(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
                     icon = { Icon(Icons.Rounded.LocationOn, contentDescription = null) },
-                    label = { Text("Zonas y Reglas") }
+                    label = { Text("Zonas") }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
+                    icon = { Icon(Icons.Rounded.Apps, contentDescription = null) },
+                    label = { Text("Apps") }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 3,
+                    onClick = { selectedTab = 3 },
                     icon = { Icon(Icons.Rounded.History, contentDescription = null) },
                     label = { Text("Historial") }
                 )
@@ -268,6 +283,8 @@ fun SimShiftScreen(
                         selectedZoneId = newZone.id
                         selectedTab = 1
                     },
+                    onOpenAppsTab = { selectedTab = 2 },
+                    onAddQuickTile = onAddQuickTile,
                     onOpenShizukuGuide = { showShizukuGuide = true },
                     onDownloadShizukuNext = onDownloadShizukuNext,
                     onRequestShizukuPermission = onRequestShizukuPermission,
@@ -293,7 +310,17 @@ fun SimShiftScreen(
                     },
                     onShowMessage = showMessage
                 )
-                2 -> HistoryDiagnosticsTab(
+                2 -> AppRulesTab(
+                    config = config,
+                    runtime = runtime,
+                    onUpdateConfig = onUpdateConfig,
+                    onGrantUsageStatsViaShizuku = onGrantUsageStatsViaShizuku,
+                    onOpenUsageAccessSettings = onOpenUsageAccessSettings,
+                    onOpenAppMonitorChannelSettings = onOpenAppMonitorChannelSettings,
+                    onLoadInstalledApps = onLoadInstalledApps,
+                    onShowMessage = showMessage
+                )
+                3 -> HistoryDiagnosticsTab(
                     config = config,
                     runtime = runtime,
                     history = history,
@@ -468,6 +495,8 @@ private fun DashboardTab(
     onUpdateConfig: ((SimShiftConfig) -> SimShiftConfig) -> Unit,
     onEditZone: (String) -> Unit,
     onAddZoneAndEdit: () -> Unit,
+    onOpenAppsTab: () -> Unit,
+    onAddQuickTile: () -> Unit,
     onOpenShizukuGuide: () -> Unit,
     onDownloadShizukuNext: () -> Unit,
     onRequestShizukuPermission: () -> Unit,
@@ -489,20 +518,23 @@ private fun DashboardTab(
         // 1. Hero Live Status Card
         item {
             val eval = runtime.lastEvaluation
-            val isInZone = eval?.isInsideAnyZone == true
+            val isInZoneOrApp = eval?.isInsideAnyZone == true || eval?.isAppRuleMatch == true
             val badgeBg = when {
+                !config.masterEnabled -> MaterialTheme.colorScheme.surfaceContainerHighest
                 overrideActive -> sem.warningContainer
-                isInZone -> MaterialTheme.colorScheme.primaryContainer
+                isInZoneOrApp -> MaterialTheme.colorScheme.primaryContainer
                 else -> sem.successContainer
             }
             val badgeFg = when {
+                !config.masterEnabled -> MaterialTheme.colorScheme.onSurfaceVariant
                 overrideActive -> sem.onWarningContainer
-                isInZone -> MaterialTheme.colorScheme.onPrimaryContainer
+                isInZoneOrApp -> MaterialTheme.colorScheme.onPrimaryContainer
                 else -> sem.onSuccessContainer
             }
             val statusBadgeText = when {
+                !config.masterEnabled -> "Desactivado"
                 overrideActive -> "Manual"
-                !config.hasAnyConfiguredTrigger() -> "Sin zonas listas"
+                !config.hasAnyConfiguredTrigger() -> "Sin reglas listas"
                 eval != null -> eval.contextLabel
                 else -> "Listo para evaluar"
             }
@@ -780,6 +812,73 @@ private fun DashboardTab(
                             )
                         }
                     }
+                }
+            }
+        }
+
+        // 2b. Per-App Rules & Samsung Quick Settings Panel Card
+        item {
+            val activeApps = config.appRules.filter { it.enabled }
+            SectionCard(
+                title = "Reglas por app y Panel rápido",
+                subtitle = "Cambia de SIM al abrir apps como Teams y agrega el botón de activar/desactivar a tu panel rápido de Samsung.",
+                icon = Icons.Rounded.Apps
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenAppsTab() }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = if (activeApps.isEmpty()) {
+                                    "Cambio por aplicación"
+                                } else {
+                                    "${activeApps.size} app(s) configurada(s)"
+                                },
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Text(
+                                text = if (activeApps.isEmpty()) {
+                                    "Ej. Microsoft Teams → SIM 1 con plan gratuito"
+                                } else {
+                                    activeApps.joinToString(", ") { it.appLabel }
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = "Abrir reglas por app",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = onAddQuickTile,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PowerSettingsNew,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("Agregar botón «SimShift» al panel rápido")
                 }
             }
         }

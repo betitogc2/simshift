@@ -328,4 +328,168 @@ class ZoneDecisionEngineTest {
         val done = debouncer.check(evalExit, cfg, nowMs = 92_000L)
         assertTrue(done.readyToSwitch)
     }
+
+    @Test
+    fun appRule_overridesOutsideLocationImmediatelyWithoutDebounce() {
+        val debouncer = TransitionDebouncer()
+        val cfg = singleZoneConfig().copy(
+            appRulesEnabled = true,
+            appRules = listOf(
+                AppRule(
+                    id = "teams",
+                    packageName = "com.microsoft.teams",
+                    appLabel = "Microsoft Teams",
+                    enabled = true,
+                    targetSimSubId = 1
+                )
+            ),
+            appExitHoldSeconds = 120
+        )
+        val outsideLoc = LocationSnapshot(workLat + 0.05, workLon, 15f, 10_000L)
+        val activeApp = ActiveAppSnapshot(
+            foregroundPackage = "com.microsoft.teams",
+            activeRuleId = "teams",
+            activeAppPackage = "com.microsoft.teams",
+            activeAppLabel = "Microsoft Teams",
+            activeTargetSubId = 1,
+            lastSeenMatchedMs = 10_000L,
+            isInForegroundNow = true
+        )
+
+        val eval = ZoneDecisionEngine.evaluate(
+            config = cfg,
+            location = outsideLoc,
+            wifi = WifiSnapshot(),
+            currentDataSubId = 2,
+            nowMs = 10_000L,
+            activeApp = activeApp
+        )
+
+        assertTrue(eval.isAppRuleMatch)
+        assertEquals("com.microsoft.teams", eval.matchedAppPackage)
+        assertEquals(1, eval.targetSubId)
+        assertTrue(eval.shouldSwitch)
+        // AppRule switches immediately without waiting for GPS debounce
+        assertTrue(debouncer.check(eval, cfg, nowMs = 10_000L).readyToSwitch)
+    }
+
+    @Test
+    fun appRule_holdsSimDuringExitGraceAndRevertsAfterExpiry() {
+        val cfg = singleZoneConfig().copy(
+            appRulesEnabled = true,
+            appRules = listOf(
+                AppRule(
+                    id = "teams",
+                    packageName = "com.microsoft.teams",
+                    appLabel = "Microsoft Teams",
+                    enabled = true,
+                    targetSimSubId = 1
+                )
+            ),
+            appExitHoldSeconds = 120
+        )
+        val outsideLoc = LocationSnapshot(workLat + 0.05, workLon, 15f, 50_000L)
+        // User left Teams at t=10s and is now in Chrome at t=50s (within 120s grace)
+        val activeAppWithinGrace = ActiveAppSnapshot(
+            foregroundPackage = "com.android.chrome",
+            activeRuleId = "teams",
+            activeAppPackage = "com.microsoft.teams",
+            activeAppLabel = "Microsoft Teams",
+            activeTargetSubId = 1,
+            lastSeenMatchedMs = 10_000L,
+            isInForegroundNow = false
+        )
+
+        val held = ZoneDecisionEngine.evaluate(
+            config = cfg,
+            location = outsideLoc,
+            wifi = WifiSnapshot(),
+            currentDataSubId = 1,
+            nowMs = 50_000L,
+            activeApp = activeAppWithinGrace
+        )
+        assertTrue(held.isAppRuleMatch)
+        assertEquals(1, held.targetSubId)
+        assertFalse(held.shouldSwitch)
+
+        // At t=135s (125s > 120s grace), should revert to default eSIM (subId 2)
+        val expired = ZoneDecisionEngine.evaluate(
+            config = cfg,
+            location = outsideLoc,
+            wifi = WifiSnapshot(),
+            currentDataSubId = 1,
+            nowMs = 135_000L,
+            activeApp = activeAppWithinGrace
+        )
+        assertFalse(expired.isAppRuleMatch)
+        assertEquals(2, expired.targetSubId)
+        assertTrue(expired.shouldSwitch)
+    }
+
+    @Test
+    fun appRule_voipCallProtectsActiveSimEvenAfterGraceExpires() {
+        val cfg = singleZoneConfig().copy(
+            appRulesEnabled = true,
+            appRules = listOf(
+                AppRule(
+                    id = "teams",
+                    packageName = "com.microsoft.teams",
+                    appLabel = "Microsoft Teams",
+                    enabled = true,
+                    targetSimSubId = 1
+                )
+            ),
+            appExitHoldSeconds = 60,
+            protectVoipCalls = true
+        )
+        val outsideLoc = LocationSnapshot(workLat + 0.05, workLon, 15f, 300_000L)
+        val activeAppInCall = ActiveAppSnapshot(
+            foregroundPackage = "com.android.chrome",
+            activeRuleId = "teams",
+            activeAppPackage = "com.microsoft.teams",
+            activeAppLabel = "Microsoft Teams",
+            activeTargetSubId = 1,
+            lastSeenMatchedMs = 10_000L,
+            isInForegroundNow = false,
+            isVoipCallActive = true
+        )
+
+        val eval = ZoneDecisionEngine.evaluate(
+            config = cfg,
+            location = outsideLoc,
+            wifi = WifiSnapshot(),
+            currentDataSubId = 1,
+            nowMs = 300_000L,
+            activeApp = activeAppInCall
+        )
+        assertTrue(eval.isAppRuleMatch)
+        assertEquals(1, eval.targetSubId)
+        assertFalse(eval.shouldSwitch)
+    }
+
+    @Test
+    fun masterDisabled_blocksAllAutomaticSwitches() {
+        val cfg = singleZoneConfig().copy(
+            masterEnabled = false,
+            appRulesEnabled = true,
+            appRules = listOf(
+                AppRule(
+                    id = "teams",
+                    packageName = "com.microsoft.teams",
+                    appLabel = "Microsoft Teams",
+                    enabled = true,
+                    targetSimSubId = 1
+                )
+            )
+        )
+        val eval = ZoneDecisionEngine.evaluate(
+            config = cfg,
+            location = LocationSnapshot(workLat, workLon, 10f, 1_000L),
+            wifi = WifiSnapshot(),
+            currentDataSubId = 2,
+            nowMs = 1_000L,
+            activeApp = ActiveAppSnapshot(foregroundPackage = "com.microsoft.teams", isInForegroundNow = true)
+        )
+        assertFalse(eval.shouldSwitch)
+    }
 }

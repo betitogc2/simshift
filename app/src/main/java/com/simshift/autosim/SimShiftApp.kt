@@ -3,7 +3,10 @@ package com.simshift.autosim
 import android.app.Application
 import android.content.Context
 import android.os.PowerManager
+import com.simshift.autosim.appmonitor.AppMonitorService
+import com.simshift.autosim.appmonitor.ForegroundAppInspector
 import com.simshift.autosim.data.SimShiftRepository
+import com.simshift.autosim.domain.ActiveAppSnapshot
 import com.simshift.autosim.domain.EngineHealthState
 import com.simshift.autosim.domain.LiveRuntimeState
 import com.simshift.autosim.domain.LocationSnapshot
@@ -18,6 +21,7 @@ import com.simshift.autosim.switcher.HybridSimSwitchCoordinator
 import com.simshift.autosim.switcher.ShizukuSimSwitcher
 import com.simshift.autosim.switcher.SimInspector
 import com.simshift.autosim.tile.SimShiftTileService
+import com.simshift.autosim.tile.SimShiftToggleTileService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -114,6 +118,7 @@ class SimShiftApp : Application() {
             )
         }
         SimShiftTileService.requestTileRefresh(this)
+        SimShiftToggleTileService.requestTileRefresh(this)
     }
 
     fun inspectHealth(): EngineHealthState {
@@ -136,6 +141,7 @@ class SimShiftApp : Application() {
 
         val config = repository.config.value
         val silentBgActive = config.masterEnabled && config.hasAnyConfiguredTrigger()
+        val hasUsageStats = ForegroundAppInspector.hasUsageStatsPermission(this)
 
         return EngineHealthState(
             shizukuStatus = ShizukuSimSwitcher.getStatus(this),
@@ -147,19 +153,44 @@ class SimShiftApp : Application() {
             hasFineLocation = geofenceManager.hasFineLocation(),
             hasBackgroundLocation = geofenceManager.hasBackgroundLocation(),
             hasNotificationsPermission = SimShiftNotifications.canPostNotifications(this),
+            hasUsageStatsPermission = hasUsageStats,
             ignoringBatteryOptimizations = ignoringBattery,
-            monitorServiceRunning = silentBgActive
+            monitorServiceRunning = silentBgActive,
+            appMonitorRunning = AppMonitorService.isRunning
         )
+    }
+
+    fun setMasterEnabled(enabled: Boolean, triggerSource: String = "Control principal") {
+        debouncer.reset()
+        repository.updateConfig { it.copy(masterEnabled = enabled) }
+        if (!enabled) {
+            runtimeState.update { it.copy(activeApp = ActiveAppSnapshot()) }
+        }
+        syncAutomationServices()
+        refreshHealthAndSims()
+    }
+
+    fun updateActiveAppSnapshot(snapshot: ActiveAppSnapshot) {
+        runtimeState.update { it.copy(activeApp = snapshot) }
     }
 
     fun syncAutomationServices() {
         val config = repository.config.value
-        if (config.masterEnabled && config.hasAnyConfiguredTrigger()) {
+        if (config.masterEnabled && config.hasAnyZoneTrigger()) {
             geofenceManager.syncGeofence(config)
             BackgroundScheduler.scheduleNext(this, config, fastDebouncePoll = false)
         } else {
             geofenceManager.removeGeofence()
             BackgroundScheduler.cancel(this)
+        }
+
+        val shouldRunAppMonitor = config.masterEnabled &&
+            config.hasActiveAppRules() &&
+            ForegroundAppInspector.hasUsageStatsPermission(this)
+        if (shouldRunAppMonitor) {
+            AppMonitorService.start(this)
+        } else {
+            AppMonitorService.stop(this)
         }
     }
 
@@ -197,6 +228,9 @@ class SimShiftApp : Application() {
             ?: (if (fetchFreshGps) geofenceManager.fetchFreshLocation(highAccuracy = false) else null)
             ?: runtimeState.state.value.lastLocation
         val wifi = wifiInspector.captureSnapshot()
+        val currentApp = runtimeState.state.value.activeApp.let { existing ->
+            existing.copy(isVoipCallActive = ForegroundAppInspector.isVoipOrVoiceCallActive(this))
+        }
 
         val evaluation = ZoneDecisionEngine.evaluate(
             config = latestConfig,
@@ -205,7 +239,8 @@ class SimShiftApp : Application() {
             currentDataSubId = currentSubId,
             nowMs = nowMs,
             geofenceHintZoneId = geofenceHintZoneId,
-            geofenceHintInside = geofenceHintInside
+            geofenceHintInside = geofenceHintInside,
+            activeApp = currentApp
         )
 
         val debounce = debouncer.check(
@@ -221,6 +256,7 @@ class SimShiftApp : Application() {
                 currentDefaultDataSubId = currentSubId,
                 lastLocation = location,
                 lastWifi = wifi,
+                activeApp = currentApp,
                 lastEvaluation = evaluation,
                 pendingTargetSubId = debounce.pendingTargetSubId,
                 pendingContextLabel = debounce.pendingContextLabel,
@@ -228,6 +264,7 @@ class SimShiftApp : Application() {
                 health = inspectHealth()
             )
         }
+        SimShiftToggleTileService.requestTileRefresh(this)
 
         // If a debounce timer just started, arm a faster silent alarm to confirm exit/enter cleanly
         if (debounce.pendingTargetSubId > 0) {

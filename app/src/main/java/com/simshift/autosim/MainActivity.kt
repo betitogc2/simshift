@@ -1,6 +1,7 @@
 package com.simshift.autosim
 
 import android.Manifest
+import android.app.StatusBarManager
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -13,9 +14,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
+import com.simshift.autosim.appmonitor.ForegroundAppInspector
 import com.simshift.autosim.domain.CoordinateParser
+import com.simshift.autosim.location.SimShiftNotifications
 import com.simshift.autosim.switcher.ShizukuSimSwitcher
 import com.simshift.autosim.switcher.SimSettingsOpener
+import com.simshift.autosim.tile.SimShiftToggleTileService
 import com.simshift.autosim.ui.SharedMapLocation
 import com.simshift.autosim.ui.SimShiftScreen
 import com.simshift.autosim.ui.theme.SimShiftTheme
@@ -61,6 +65,9 @@ class MainActivity : ComponentActivity() {
                     capturingZoneId = capturingZoneId,
                     pendingSharedLocation = pendingSharedLocation,
                     onDismissSharedLocation = { pendingSharedLocation = null },
+                    onSetMasterEnabled = { enabled ->
+                        app.setMasterEnabled(enabled, triggerSource = "Interruptor principal")
+                    },
                     onUpdateConfig = { transform ->
                         app.repository.updateConfig(transform)
                         app.syncAutomationServices()
@@ -174,6 +181,62 @@ class MainActivity : ComponentActivity() {
                     },
                     onOpenBatterySettings = { SimSettingsOpener.openBatteryOptimizationSettings(this) },
                     onOpenSimManager = { SimSettingsOpener.openSimManager(this) },
+                    onAddQuickTile = {
+                        val requested = SimShiftToggleTileService.requestAddToQuickSettings(this) { code ->
+                            val msg = when (code) {
+                                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ->
+                                    "Botón «SimShift» agregado a tu panel rápido."
+                                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED ->
+                                    "El botón «SimShift» ya está en tu panel rápido."
+                                else -> null
+                            }
+                            if (msg != null) {
+                                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        if (!requested) {
+                            Toast.makeText(
+                                this,
+                                "Baja el panel rápido → toca el lápiz (Editar) y arrastra el botón «SimShift».",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    },
+                    onGrantUsageStatsViaShizuku = {
+                        lifecycleScope.launch {
+                            val (ok, msg) = withContext(Dispatchers.IO) {
+                                ShizukuSimSwitcher.grantUsageStatsPermission(this@MainActivity)
+                            }
+                            val verified = ForegroundAppInspector.hasUsageStatsPermission(this@MainActivity)
+                            app.syncAutomationServices()
+                            app.refreshHealthAndSims()
+                            if (ok && verified) {
+                                Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+                            } else {
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    "Abriendo «Acceso de uso»: activa SimShift ahí.",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                                SimSettingsOpener.openUsageAccessSettings(this@MainActivity)
+                            }
+                        }
+                    },
+                    onOpenUsageAccessSettings = {
+                        SimSettingsOpener.openUsageAccessSettings(this)
+                    },
+                    onOpenAppMonitorChannelSettings = {
+                        SimShiftNotifications.ensureChannels(this)
+                        SimSettingsOpener.openNotificationChannelSettings(
+                            this,
+                            SimShiftNotifications.CHANNEL_APP_MONITOR
+                        )
+                    },
+                    onLoadInstalledApps = {
+                        withContext(Dispatchers.IO) {
+                            ForegroundAppInspector.listLaunchableApps(this@MainActivity)
+                        }
+                    },
                     onClearHistory = { app.repository.clearHistory() }
                 )
             }
@@ -187,7 +250,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        SimShiftApp.instance.refreshHealthAndSims()
+        val app = SimShiftApp.instance
+        app.refreshHealthAndSims()
+        app.syncAutomationServices()
     }
 
     private fun handleIncomingMapsIntent(intent: Intent?) {

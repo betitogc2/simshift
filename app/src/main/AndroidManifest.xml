@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- SIM & Telephony inspection -->
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
@@ -18,6 +19,13 @@
     <!-- Interactive map tiles & resolving Google Maps short share links -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Per-app foreground detection (Play-Protect-safe UsageStats, no AccessibilityService) -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+
     <!-- Background recovery & switch-only notifications -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -31,6 +39,10 @@
         <package android:name="com.google.android.apps.maps" />
         <intent>
             <action android:name="com.samsung.settings.SIMCARD_MGT" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
         </intent>
     </queries>
 
@@ -66,7 +78,19 @@
             </intent-filter>
         </activity>
 
-        <!-- Quick Settings Tile for instant 1-tap Data SIM switching -->
+        <!-- Quick Settings Tile for 1-tap Enable / Disable of SimShift automation -->
+        <service
+            android:name=".tile.SimShiftToggleTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_simshift_notif"
+            android:label="@string/tile_toggle_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- Quick Settings Tile for instant 1-tap manual Data SIM switching -->
         <service
             android:name=".tile.SimShiftTileService"
             android:exported="true"
@@ -76,6 +100,17 @@
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
+        </service>
+
+        <!-- Optional screen-aware foreground app watcher (runs ONLY when per-app rules are enabled) -->
+        <service
+            android:name=".appmonitor.AppMonitorService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Monitors user-selected foreground apps while screen is on to switch mobile data SIM automatically" />
         </service>
 
         <!-- Hardware Geofence transitions receiver -->

@@ -13,12 +13,7 @@ class BootReceiver : BroadcastReceiver() {
             action == Intent.ACTION_LOCKED_BOOT_COMPLETED ||
             action == Intent.ACTION_MY_PACKAGE_REPLACED
         ) {
-            val app = SimShiftApp.instance
-            val config = app.repository.config.value
-            if (config.masterEnabled && config.hasAnyConfiguredTrigger()) {
-                app.geofenceManager.syncGeofence(config)
-                BackgroundScheduler.scheduleNext(context, config, fastDebouncePoll = false)
-            }
+            SimShiftApp.instance.syncAutomationServices()
         }
     }
 }

@@ -92,7 +92,8 @@ object ZoneDecisionEngine {
         nowMs: Long = System.currentTimeMillis(),
         nowCalendar: Calendar = Calendar.getInstance().apply { timeInMillis = nowMs },
         geofenceHintZoneId: String? = null,
-        geofenceHintInside: Boolean? = null
+        geofenceHintInside: Boolean? = null,
+        activeApp: ActiveAppSnapshot? = null
     ): ZoneEvaluation {
         // Compute telemetry for all enabled zones first
         val details = config.zones.filter { it.enabled }.map { zone ->
@@ -153,7 +154,104 @@ object ZoneDecisionEngine {
             )
         }
 
-        // 2. Pick winning matched zone (list priority order; if multiple GPS-matched, closest wins if same priority)
+        // 2. Check per-app rule (takes precedence over location zones while active, within exit hold, or in VoIP call)
+        if (config.appRulesEnabled && activeApp != null) {
+            val fgPkg = activeApp.foregroundPackage
+            val directRule = if (!fgPkg.isNullOrBlank()) {
+                config.appRules.firstOrNull {
+                    it.enabled && it.targetSimSubId > 0 && it.packageName.equals(fgPkg, ignoreCase = true)
+                }
+            } else {
+                null
+            }
+
+            if (directRule != null) {
+                val label = directRule.appLabel.ifBlank { directRule.packageName }
+                val shouldSwitch = config.masterEnabled &&
+                    directRule.targetSimSubId > 0 &&
+                    currentDataSubId != directRule.targetSimSubId
+                return ZoneEvaluation(
+                    matchedZoneId = null,
+                    matchedZoneName = null,
+                    targetSubId = directRule.targetSimSubId,
+                    currentDataSubId = currentDataSubId,
+                    shouldSwitch = shouldSwitch,
+                    reason = "App abierta: $label",
+                    nearestDistanceMeters = nearest?.distanceMeters,
+                    nearestZoneName = nearest?.zoneName,
+                    matchedWifiSsid = details.firstOrNull { it.matchedWifiSsid != null }?.matchedWifiSsid,
+                    isManualOverride = false,
+                    zoneDetails = details,
+                    matchedAppPackage = directRule.packageName,
+                    matchedAppLabel = label,
+                    isAppRuleMatch = true
+                )
+            }
+
+            // Check if we should hold the previously matched app's SIM (exit grace period or active VoIP call)
+            val heldRule = if (!activeApp.activeAppPackage.isNullOrBlank() && activeApp.lastSeenMatchedMs > 0L) {
+                config.appRules.firstOrNull {
+                    it.enabled && it.targetSimSubId > 0 &&
+                        it.packageName.equals(activeApp.activeAppPackage, ignoreCase = true)
+                }
+            } else {
+                null
+            }
+
+            if (heldRule != null) {
+                val elapsedSinceSeenSec = ((nowMs - activeApp.lastSeenMatchedMs) / 1000L).coerceAtLeast(0L)
+                val withinHold = elapsedSinceSeenSec < config.appExitHoldSeconds.coerceAtLeast(0)
+                val heldByVoip = config.protectVoipCalls && activeApp.isVoipCallActive
+
+                if (withinHold || heldByVoip) {
+                    val label = heldRule.appLabel.ifBlank { heldRule.packageName }
+                    val reason = if (heldByVoip) {
+                        "Manteniendo SIM por llamada activa ($label)"
+                    } else {
+                        val rem = (config.appExitHoldSeconds - elapsedSinceSeenSec).coerceAtLeast(1L)
+                        "Manteniendo SIM de $label (${rem}s tras salir)"
+                    }
+                    val shouldSwitch = config.masterEnabled &&
+                        heldRule.targetSimSubId > 0 &&
+                        currentDataSubId != heldRule.targetSimSubId
+                    return ZoneEvaluation(
+                        matchedZoneId = null,
+                        matchedZoneName = null,
+                        targetSubId = heldRule.targetSimSubId,
+                        currentDataSubId = currentDataSubId,
+                        shouldSwitch = shouldSwitch,
+                        reason = reason,
+                        nearestDistanceMeters = nearest?.distanceMeters,
+                        nearestZoneName = nearest?.zoneName,
+                        matchedWifiSsid = details.firstOrNull { it.matchedWifiSsid != null }?.matchedWifiSsid,
+                        isManualOverride = false,
+                        zoneDetails = details,
+                        matchedAppPackage = heldRule.packageName,
+                        matchedAppLabel = label,
+                        isAppRuleMatch = true
+                    )
+                }
+            }
+        }
+
+        // 3. Protect active VoIP/voice call from being interrupted by a background zone switch
+        if (config.protectVoipCalls && activeApp?.isVoipCallActive == true && currentDataSubId > 0) {
+            return ZoneEvaluation(
+                matchedZoneId = null,
+                matchedZoneName = null,
+                targetSubId = currentDataSubId,
+                currentDataSubId = currentDataSubId,
+                shouldSwitch = false,
+                reason = "Llamada activa: cambio de SIM pausado para evitar cortes",
+                nearestDistanceMeters = nearest?.distanceMeters,
+                nearestZoneName = nearest?.zoneName,
+                matchedWifiSsid = details.firstOrNull { it.matchedWifiSsid != null }?.matchedWifiSsid,
+                isManualOverride = false,
+                zoneDetails = details
+            )
+        }
+
+        // 4. Pick winning matched zone (list priority order)
         val matchedZones = details.filter { it.isMatched && it.targetSimSubId > 0 }
         val winner: ZoneMatchDetail? = matchedZones.firstOrNull()
 
@@ -178,7 +276,7 @@ object ZoneDecisionEngine {
             )
         }
 
-        // 3. Outside all configured zones -> fall back to default SIM (e.g. Personal eSIM)
+        // 5. Outside all configured zones -> fall back to default SIM (e.g. Personal eSIM)
         val defaultSub = config.defaultSimSubId
         val shouldSwitch = config.masterEnabled &&
             defaultSub > 0 &&
@@ -217,8 +315,10 @@ object ZoneDecisionEngine {
     }
 
     private fun buildDefaultReason(config: SimShiftConfig, nearest: ZoneMatchDetail?): String {
-        val hasTriggers = config.hasAnyConfiguredTrigger()
+        val hasTriggers = config.hasAnyZoneTrigger()
         return when {
+            !config.masterEnabled -> "Automatización pausada"
+            !hasTriggers && config.hasActiveAppRules() -> "Esperando app configurada → SIM por defecto"
             !hasTriggers -> "Sin zonas con ubicación o Wi-Fi configuradas"
             nearest != null && nearest.distanceMeters != null ->
                 "Fuera de zonas (más cercana: ${nearest.zoneName} a ${formatDistance(nearest.distanceMeters)})"
@@ -263,7 +363,7 @@ class TransitionDebouncer {
             return DebounceResult(false, 0, -1, null, 0L)
         }
 
-        if (bypassDebounce || evaluation.isManualOverride) {
+        if (bypassDebounce || evaluation.isManualOverride || evaluation.isAppRuleMatch) {
             reset()
             return DebounceResult(true, 0, -1, null, 0L)
         }

@@ -49,6 +49,12 @@ class NotificationActionReceiver : BroadcastReceiver() {
                             bypassDebounce = true
                         )
                     }
+                    ACTION_DISABLE_MASTER -> {
+                        SimShiftApp.instance.setMasterEnabled(
+                            enabled = false,
+                            triggerSource = "Desactivado desde notificación"
+                        )
+                    }
                 }
             } finally {
                 pendingResult.finish()
@@ -60,6 +66,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
         const val ACTION_EVALUATE_NOW = "com.simshift.autosim.ACTION_EVALUATE_NOW"
         const val ACTION_RETRY_SWITCH = "com.simshift.autosim.ACTION_RETRY_SWITCH"
         const val ACTION_RESUME_AUTO = "com.simshift.autosim.ACTION_RESUME_AUTO"
+        const val ACTION_DISABLE_MASTER = "com.simshift.autosim.ACTION_DISABLE_MASTER"
         const val EXTRA_TARGET_SUB_ID = "extra_target_sub_id"
         const val EXTRA_CONTEXT_LABEL = "extra_context_label"
     }

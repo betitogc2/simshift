@@ -92,12 +92,31 @@ data class ZoneRule(
             (schedule.enabled && schedule.behavior == ScheduleBehavior.FORCE_WORK_SIM_IN_SCHEDULE)
 }
 
+/**
+ * Per-app automatic data SIM rule (e.g. Microsoft Teams -> Physical SIM with zero-rated plan).
+ */
+data class AppRule(
+    val id: String = UUID.randomUUID().toString(),
+    val packageName: String,
+    val appLabel: String,
+    val enabled: Boolean = true,
+    /** Target subscriptionId when this app is active. -1 auto-resolves to physical SIM. */
+    val targetSimSubId: Int = -1
+)
+
 data class SimShiftConfig(
     val masterEnabled: Boolean = true,
     /** Default mobile-data SIM used outside all configured zones (typically Personal eSIM). */
     val defaultSimSubId: Int = -1,
     /** Ordered list of custom areas/zones with independent rules (higher index = lower priority on overlap). */
     val zones: List<ZoneRule> = listOf(ZoneRule(id = DEFAULT_WORK_ZONE_ID, name = "Trabajo")),
+    /** Per-app data SIM rules (take precedence over location zones when active). */
+    val appRulesEnabled: Boolean = true,
+    val appRules: List<AppRule> = emptyList(),
+    /** Grace period in seconds after leaving a matched app before reverting to location/default SIM. */
+    val appExitHoldSeconds: Int = 120,
+    /** Keep current app SIM while a VoIP/voice call (AudioManager MODE_IN_COMMUNICATION/MODE_IN_CALL) is active. */
+    val protectVoipCalls: Boolean = true,
     val enginePreference: SwitchEnginePreference = SwitchEnginePreference.HYBRID_AUTO,
     val enterDebounceSeconds: Int = 15,
     val exitDebounceSeconds: Int = 90,
@@ -113,13 +132,30 @@ data class SimShiftConfig(
         return manualOverrideUntilMs == 0L || nowMs < manualOverrideUntilMs
     }
 
-    fun hasAnyConfiguredTrigger(): Boolean =
+    fun hasAnyZoneTrigger(): Boolean =
         zones.any { it.enabled && it.hasAnyTrigger }
+
+    fun hasActiveAppRules(): Boolean =
+        appRulesEnabled && appRules.any { it.enabled && it.packageName.isNotBlank() }
+
+    fun hasAnyConfiguredTrigger(): Boolean =
+        hasAnyZoneTrigger() || hasActiveAppRules()
 
     companion object {
         const val DEFAULT_WORK_ZONE_ID = "zone_work_default"
     }
 }
+
+data class ActiveAppSnapshot(
+    val foregroundPackage: String? = null,
+    val activeRuleId: String? = null,
+    val activeAppPackage: String? = null,
+    val activeAppLabel: String? = null,
+    val activeTargetSubId: Int = -1,
+    val lastSeenMatchedMs: Long = 0L,
+    val isInForegroundNow: Boolean = false,
+    val isVoipCallActive: Boolean = false
+)
 
 data class LocationSnapshot(
     val latitude: Double,
@@ -155,11 +191,15 @@ data class ZoneEvaluation(
     val nearestZoneName: String?,
     val matchedWifiSsid: String?,
     val isManualOverride: Boolean,
-    val zoneDetails: List<ZoneMatchDetail> = emptyList()
+    val zoneDetails: List<ZoneMatchDetail> = emptyList(),
+    val matchedAppPackage: String? = null,
+    val matchedAppLabel: String? = null,
+    val isAppRuleMatch: Boolean = false
 ) {
     val contextLabel: String
         get() = when {
             isManualOverride -> "Manual"
+            isAppRuleMatch && !matchedAppLabel.isNullOrBlank() -> "App: $matchedAppLabel"
             !matchedZoneName.isNullOrBlank() -> "En: $matchedZoneName"
             else -> "Fuera de zonas"
         }
@@ -198,8 +238,10 @@ data class EngineHealthState(
     val hasFineLocation: Boolean = false,
     val hasBackgroundLocation: Boolean = false,
     val hasNotificationsPermission: Boolean = true,
+    val hasUsageStatsPermission: Boolean = false,
     val ignoringBatteryOptimizations: Boolean = false,
-    val monitorServiceRunning: Boolean = false
+    val monitorServiceRunning: Boolean = false,
+    val appMonitorRunning: Boolean = false
 ) {
     val isLegacyPlayStoreShizuku: Boolean
         get() {
@@ -213,6 +255,7 @@ data class LiveRuntimeState(
     val currentDefaultDataSubId: Int = -1,
     val lastLocation: LocationSnapshot? = null,
     val lastWifi: WifiSnapshot = WifiSnapshot(),
+    val activeApp: ActiveAppSnapshot = ActiveAppSnapshot(),
     val lastEvaluation: ZoneEvaluation? = null,
     val pendingTargetSubId: Int = -1,
     val pendingContextLabel: String? = null,

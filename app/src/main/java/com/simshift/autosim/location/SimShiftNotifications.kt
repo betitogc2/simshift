@@ -26,11 +26,13 @@ object SimShiftNotifications {
     const val CHANNEL_MONITOR_LEGACY = "simshift_monitor"
     const val CHANNEL_SWITCHES = "simshift_switches"
     const val CHANNEL_ALERTS = "simshift_alerts"
+    const val CHANNEL_APP_MONITOR = "simshift_app_monitor"
 
     const val NOTIF_ID_MONITOR_LEGACY = 1001
     const val NOTIF_ID_SWITCH_RESULT = 1002
     const val NOTIF_ID_MANUAL_ACTION = 1003
     const val NOTIF_ID_SHIZUKU_STOPPED = 1004
+    const val NOTIF_ID_APP_MONITOR = 1005
 
     fun ensureChannels(context: Context) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
@@ -55,8 +57,57 @@ object SimShiftNotifications {
             description = "Avisos opcionales si Shizuku no pudo aplicar un cambio automático."
         }
 
+        val appMonitorChannel = NotificationChannel(
+            CHANNEL_APP_MONITOR,
+            "Detector por aplicación (silencioso)",
+            NotificationManager.IMPORTANCE_MIN
+        ).apply {
+            description = "Solo aparece cuando tienes reglas por app activas (puedes ocultarlo aquí)."
+            setShowBadge(false)
+            setSound(null, null)
+            enableVibration(false)
+        }
+
         nm.createNotificationChannel(switchChannel)
         nm.createNotificationChannel(alertChannel)
+        nm.createNotificationChannel(appMonitorChannel)
+    }
+
+    fun buildAppMonitorNotification(
+        context: Context,
+        activeRulesCount: Int,
+        currentAppLabel: String?
+    ): android.app.Notification {
+        ensureChannels(context)
+        val openAppIntent = PendingIntent.getActivity(
+            context,
+            10,
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val disablePending = PendingIntent.getBroadcast(
+            context,
+            11,
+            Intent(context, NotificationActionReceiver::class.java)
+                .setAction(NotificationActionReceiver.ACTION_DISABLE_MASTER),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val text = if (!currentAppLabel.isNullOrBlank()) {
+            "Regla activa: $currentAppLabel"
+        } else {
+            "Vigilando $activeRulesCount app(s) con pantalla encendida"
+        }
+        return NotificationCompat.Builder(context, CHANNEL_APP_MONITOR)
+            .setSmallIcon(R.drawable.ic_simshift_notif)
+            .setContentTitle("SimShift • Reglas por app")
+            .setContentText(text)
+            .setOngoing(true)
+            .setSilent(true)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setContentIntent(openAppIntent)
+            .addAction(0, "Desactivar", disablePending)
+            .build()
     }
 
     fun showSwitchSuccessNotification(

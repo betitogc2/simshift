@@ -135,6 +135,40 @@ object ShizukuSimSwitcher {
         return anySuccess to summary
     }
 
+    /**
+     * Grants PACKAGE_USAGE_STATS (OP_GET_USAGE_STATS = 43) to SimShift directly via Shizuku's
+     * IAppOpsService so per-app rules work in 1 tap without digging into Android Settings.
+     */
+    fun grantUsageStatsPermission(context: Context): Pair<Boolean, String> {
+        if (getStatus(context) != ShizukuStatus.READY) {
+            return false to "Shizuku no está activo."
+        }
+        return try {
+            val appOps = getService("appops", "com.android.internal.app.IAppOpsService")
+            val uid = context.applicationInfo.uid
+            val opGetUsageStats = 43 // AppOpsManager.OP_GET_USAGE_STATS
+            val modeAllowed = 0 // AppOpsManager.MODE_ALLOWED
+            invoke(
+                appOps,
+                "com.android.internal.app.IAppOpsService",
+                "setMode",
+                arrayOf(
+                    Int::class.javaPrimitiveType!!,
+                    Int::class.javaPrimitiveType!!,
+                    String::class.java,
+                    Int::class.javaPrimitiveType!!
+                ),
+                opGetUsageStats,
+                uid,
+                context.packageName,
+                modeAllowed
+            )
+            true to "Permiso «Acceso de uso» concedido automáticamente vía Shizuku."
+        } catch (e: Exception) {
+            false to "No se pudo conceder vía Shizuku (${e.message ?: e.javaClass.simpleName}); ábrelo en Ajustes."
+        }
+    }
+
     fun getStatus(context: Context): ShizukuStatus {
         val installed = isShizukuInstalled(context)
         val binderAlive = runCatching { Shizuku.pingBinder() }.getOrDefault(false)

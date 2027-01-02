@@ -46,8 +46,8 @@ import com.simshift.autosim.domain.EngineHealthState
 import com.simshift.autosim.domain.ShizukuStatus
 import com.simshift.autosim.ui.theme.AppTheme
 
-const val SIMSHIFT_VERSION_LABEL = "v1.2.3"
-const val SIMSHIFT_RELEASE_DATE = "27 dic 2026"
+const val SIMSHIFT_VERSION_LABEL = "v1.3.0"
+const val SIMSHIFT_RELEASE_DATE = "2 ene 2027"
 
 private data class ChangelogRelease(
     val version: String,
@@ -59,6 +59,15 @@ private val SimShiftChangelog = listOf(
     ChangelogRelease(
         version = SIMSHIFT_VERSION_LABEL,
         date = SIMSHIFT_RELEASE_DATE,
+        highlights = listOf(
+            "Cambio de SIM por aplicación (pestaña «Apps»): asigna apps como Microsoft Teams a tu SIM 1 con prioridad sobre ubicación, con protección anti-corte de llamadas VoIP y margen configurable al salir.",
+            "Botón «SimShift» para el Panel rápido de Samsung: activa o desactiva toda la automatización en 1 toque directamente desde tus accesos rápidos (agregable en 1 toque desde Inicio).",
+            "Autorización de «Acceso de uso» en 1 toque vía Shizuku y monitor ligero activo solo con pantalla encendida (100 % compatible con Google Play Protect)."
+        )
+    ),
+    ChangelogRelease(
+        version = "v1.2.3",
+        date = "27 dic 2026",
         highlights = listOf(
             "Recorte estricto (clipToOutline + clipToBounds + zIndex) en el mapa nativo: la barra superior, el botón de cerrar y el buscador de direcciones ya quedan siempre visibles por encima del mapa."
         )

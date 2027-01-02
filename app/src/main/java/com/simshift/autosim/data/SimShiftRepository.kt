@@ -1,6 +1,7 @@
 package com.simshift.autosim.data
 
 import android.content.Context
+import com.simshift.autosim.domain.AppRule
 import com.simshift.autosim.domain.ManualOverrideMode
 import com.simshift.autosim.domain.ScheduleBehavior
 import com.simshift.autosim.domain.ScheduleConfig
@@ -35,7 +36,7 @@ class SimShiftRepository(context: Context) {
     }
 
     /**
-     * Auto-assigns eSIM as the default SIM (outside zones) and Physical SIM for any zone
+     * Auto-assigns eSIM as the default SIM (outside zones) and Physical SIM for any zone/app rule
      * whose targetSimSubId is unassigned or no longer active.
      */
     @Synchronized
@@ -55,20 +56,34 @@ class SimShiftRepository(context: Context) {
             embedded?.subscriptionId ?: physical?.subscriptionId ?: -1
         }
 
-        val fallbackZoneSubId = physical?.subscriptionId ?: defaultSubId
+        val fallbackRuleSubId = physical?.subscriptionId ?: defaultSubId
         var zonesChanged = false
         val updatedZones = current.zones.map { zone ->
             if (zone.targetSimSubId in activeIds) {
                 zone
             } else {
                 zonesChanged = true
-                zone.copy(targetSimSubId = fallbackZoneSubId)
+                zone.copy(targetSimSubId = fallbackRuleSubId)
             }
         }
 
-        if (defaultSubId != current.defaultSimSubId || zonesChanged) {
+        var appsChanged = false
+        val updatedAppRules = current.appRules.map { rule ->
+            if (rule.targetSimSubId in activeIds) {
+                rule
+            } else {
+                appsChanged = true
+                rule.copy(targetSimSubId = fallbackRuleSubId)
+            }
+        }
+
+        if (defaultSubId != current.defaultSimSubId || zonesChanged || appsChanged) {
             return updateConfig {
-                it.copy(defaultSimSubId = defaultSubId, zones = updatedZones)
+                it.copy(
+                    defaultSimSubId = defaultSubId,
+                    zones = updatedZones,
+                    appRules = updatedAppRules
+                )
             }
         }
         return current
@@ -121,11 +136,28 @@ class SimShiftRepository(context: Context) {
             )
         }
 
+        val appsArr = JSONArray()
+        for (rule in config.appRules) {
+            appsArr.put(
+                JSONObject().apply {
+                    put("id", rule.id)
+                    put("packageName", rule.packageName)
+                    put("appLabel", rule.appLabel)
+                    put("enabled", rule.enabled)
+                    put("targetSimSubId", rule.targetSimSubId)
+                }
+            )
+        }
+
         val root = JSONObject().apply {
-            put("schemaVersion", 2)
+            put("schemaVersion", 3)
             put("masterEnabled", config.masterEnabled)
             put("defaultSimSubId", config.defaultSimSubId)
             put("zones", zonesArr)
+            put("appRulesEnabled", config.appRulesEnabled)
+            put("appRules", appsArr)
+            put("appExitHoldSeconds", config.appExitHoldSeconds)
+            put("protectVoipCalls", config.protectVoipCalls)
             put("enginePreference", config.enginePreference.name)
             put("enterDebounceSeconds", config.enterDebounceSeconds)
             put("exitDebounceSeconds", config.exitDebounceSeconds)
@@ -259,10 +291,33 @@ class SimShiftRepository(context: Context) {
                     else -> -1
                 }
 
+                val appRules = mutableListOf<AppRule>()
+                val appsArr = obj.optJSONArray("appRules")
+                if (appsArr != null) {
+                    for (i in 0 until appsArr.length()) {
+                        val a = appsArr.optJSONObject(i) ?: continue
+                        val pkg = a.optString("packageName", "").trim()
+                        if (pkg.isEmpty()) continue
+                        appRules.add(
+                            AppRule(
+                                id = a.optString("id", "").ifBlank { UUID.randomUUID().toString() },
+                                packageName = pkg,
+                                appLabel = a.optString("appLabel", pkg).ifBlank { pkg },
+                                enabled = a.optBoolean("enabled", true),
+                                targetSimSubId = a.optInt("targetSimSubId", -1)
+                            )
+                        )
+                    }
+                }
+
                 SimShiftConfig(
                     masterEnabled = obj.optBoolean("masterEnabled", true),
                     defaultSimSubId = defaultSimSubId,
                     zones = zones,
+                    appRulesEnabled = obj.optBoolean("appRulesEnabled", true),
+                    appRules = appRules,
+                    appExitHoldSeconds = obj.optInt("appExitHoldSeconds", 120).coerceIn(0, 600),
+                    protectVoipCalls = obj.optBoolean("protectVoipCalls", true),
                     enginePreference = runCatching {
                         SwitchEnginePreference.valueOf(obj.optString("enginePreference", SwitchEnginePreference.HYBRID_AUTO.name))
                     }.getOrDefault(SwitchEnginePreference.HYBRID_AUTO),

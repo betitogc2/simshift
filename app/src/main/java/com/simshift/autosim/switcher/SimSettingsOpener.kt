@@ -147,4 +147,27 @@ object SimSettingsOpener {
             runCatching { context.startActivity(fallback) }
         }
     }
+
+    fun openUsageAccessSettings(context: Context) {
+        val withPkg = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
+            data = Uri.parse("package:${context.packageName}")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val generic = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (runCatching { context.startActivity(withPkg) }.isFailure) {
+            runCatching { context.startActivity(generic) }
+        }
+    }
+
+    fun openNotificationChannelSettings(context: Context, channelId: String) {
+        val intent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            putExtra(Settings.EXTRA_CHANNEL_ID, channelId)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (runCatching { context.startActivity(intent) }.isFailure) {
+            openAppDetailsSettings(context)
+        }
+    }
 }
